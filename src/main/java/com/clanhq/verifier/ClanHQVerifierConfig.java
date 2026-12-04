@@ -221,7 +221,7 @@ public interface ClanHQVerifierConfig extends Config
     @ConfigItem(
         keyName = "bingoPasswordOverlay",
         name = "Display Overlay",
-        description = "Show the Bingo name, your RSN/team, and passwords above your character",
+        description = "Show the bingo event, your RSN and team, passwords, and a live UTC timestamp",
         section = BINGO_SECTION,
         position = 3)
     default boolean bingoPasswordOverlay()
