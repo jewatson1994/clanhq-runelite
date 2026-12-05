@@ -187,7 +187,7 @@ public final class ClanHQVerifierPlugin extends Plugin
         {
             bingoFeature = new BingoFeature(
                 new BingoApiClient(httpClient, config, apiDestinationService),
-                new BingoScreenshotService(drawManager, executor),
+                new BingoScreenshotService(drawManager, executor, () -> loggedInRsn),
                 config::bingoScreenshotsEnabled,
                 snapshotService,
                 clientThread,

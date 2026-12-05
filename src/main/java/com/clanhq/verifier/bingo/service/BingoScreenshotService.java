@@ -14,7 +14,9 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.Iterator;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.function.Supplier;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageWriteParam;
@@ -32,32 +34,41 @@ public final class BingoScreenshotService
             .withZone(ZoneOffset.UTC);
     private final DrawManager drawManager;
     private final ScheduledExecutorService executor;
+    private final Supplier<String> loggedInRsn;
 
     public BingoScreenshotService(
         DrawManager drawManager,
-        ScheduledExecutorService executor)
+        ScheduledExecutorService executor,
+        Supplier<String> loggedInRsn)
     {
         this.drawManager = drawManager;
         this.executor = executor;
+        this.loggedInRsn = loggedInRsn;
     }
 
     public CompletableFuture<byte[]> capture(
         BingoDrop drop,
         String eventName)
     {
-        CompletableFuture<byte[]> future = new CompletableFuture<>();
-        drawManager.requestNextFrameListener(image -> executor.execute(() ->
+        CompletableFuture<Image> frame = new CompletableFuture<>();
+        // A manually confirmed drop may belong to a character who has logged out.
+        drawManager.requestNextFrameListener(image ->
+            frame.complete(drop.getRsn().equals(loggedInRsn.get()) ? image : null));
+        return frame.thenApplyAsync(image ->
         {
+            if (image == null)
+            {
+                return null;
+            }
             try
             {
-                future.complete(render(image, drop, eventName));
+                return render(image, drop, eventName);
             }
-            catch (RuntimeException | IOException exception)
+            catch (IOException exception)
             {
-                future.completeExceptionally(exception);
+                throw new CompletionException(exception);
             }
-        }));
-        return future;
+        }, executor);
     }
 
     byte[] render(Image image, BingoDrop drop, String eventName)
