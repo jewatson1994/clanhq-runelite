@@ -117,6 +117,7 @@ public final class ClanHQVerifierPlugin extends Plugin
     protected void shutDown()
     {
         disposeFeatures();
+        loggedInRsn = null;
         shellPanel = null;
     }
 
@@ -186,7 +187,7 @@ public final class ClanHQVerifierPlugin extends Plugin
         {
             bingoFeature = new BingoFeature(
                 new BingoApiClient(httpClient, config, apiDestinationService),
-                new BingoScreenshotService(drawManager, executor),
+                new BingoScreenshotService(drawManager, executor, () -> loggedInRsn),
                 config::bingoScreenshotsEnabled,
                 snapshotService,
                 clientThread,
@@ -199,7 +200,7 @@ public final class ClanHQVerifierPlugin extends Plugin
             {
                 bingoPasswordOverlay = new BingoPasswordOverlay(
                     () -> bingoFeature == null ? null : bingoFeature.getManifest(),
-                    this::currentRsn,
+                    () -> loggedInRsn,
                     config::bingoChallengePassword,
                     config::bingoEventPasswordColor,
                     config::bingoChallengePasswordColor);

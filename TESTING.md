@@ -89,6 +89,9 @@ $env:JAVA_HOME = (Get-ChildItem .\localonly\temurin17 -Directory | Select-Object
   channel and non-board items are ignored.
 - With screenshots enabled, verify the image watermark contains event, RSN,
   drop, quantity, and UTC timestamp without writing an image to disk.
+- Turn on **Display Overlay** and take a manual screenshot during a bingo or
+  a local password challenge. Check the logged-in RSN and UTC timestamp, then
+  switch characters and confirm the next screenshot shows the new RSN.
 - On a fresh profile, confirm Bingo screenshots are disabled by default.
 - Click Bingo Character Submit and confirm the panel changes from
   `Not submitted` to `Baseline captured` and exactly one baseline embed is

@@ -53,11 +53,14 @@ built-in Loot Tracker. This includes Loot Tracker-supported raids, reward
 interfaces, clues, minigames, pickpockets, and NPC or player kills. The server
 owns the item list, validates active membership, and sends accepted drops to the
 configured Discord drops channel. Arbitrary inventory changes are never treated
-as drops.
+as drops. If the server publishes an event with automatic tracking turned off,
+the Bingo panel and overlay still show its name. Players can open its website
+and take manual screenshots.
 
 For manual screenshots, open the plugin's **Bingo** settings and turn on
 **Enabled** and **Display Overlay**. During a bingo or a local password
-challenge, the overlay shows the current UTC date and time down to the second.
+challenge, the overlay shows your logged-in RuneScape name and the current UTC
+date and time down to the second. The name changes when you switch characters.
 
 Automatic gameplay screenshots are disabled by default. A player may opt in to capture
 RuneLite's next rendered frame for accepted Bingo drops. The image is resized

@@ -45,7 +45,7 @@ public final class BingoApiClient
         if (baseUrl == null)
         {
             future.complete(new BingoManifestResult(null,
-                "Configure the ClanHQ API URL and installation token first."));
+                "Check the ClanHQ API URL in settings and the pairing in Overview."));
             return future;
         }
         Request request = request(baseUrl + "/api/v1/bingo/manifest")
@@ -70,8 +70,12 @@ public final class BingoApiClient
                         ? "" : response.body().string();
                     if (!response.isSuccessful())
                     {
-                        future.complete(new BingoManifestResult(null,
-                            responseMessage(body, response.code()),
+                        String message = responseMessage(body, response.code());
+                        if (response.code() == 401)
+                        {
+                            message = "Check this device's pairing in Overview. " + message;
+                        }
+                        future.complete(new BingoManifestResult(null, message,
                             responseSiteUrl(body)));
                         return;
                     }

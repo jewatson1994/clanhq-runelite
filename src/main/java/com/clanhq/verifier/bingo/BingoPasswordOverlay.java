@@ -18,7 +18,7 @@ import net.runelite.client.ui.overlay.components.LineComponent;
 import net.runelite.client.ui.overlay.components.PanelComponent;
 
 /**
- * Shows the active/scheduled ClanHQ Bingo event above the player's head:
+ * Shows the active/scheduled ClanHQ Bingo event in the game overlay:
  * the event name, a countdown when it hasn't started yet, the player's own
  * RSN and ClanHQ team (both automatic - never typed in), and the event's
  * passwords. A live UTC timestamp is visible in manual screenshots.
@@ -90,6 +90,7 @@ public final class BingoPasswordOverlay extends OverlayPanel
             {
                 return null;
             }
+            addPlayerName(panel);
             panel.getChildren().add(LineComponent.builder()
                 .left(localChallengePassword.trim())
                 .leftColor(challengePasswordColorSupplier.get())
@@ -112,7 +113,6 @@ public final class BingoPasswordOverlay extends OverlayPanel
         String eventPassword = manifest.getEventPassword();
         String challengePassword = BingoPasswordResolver.resolve(
             localChallengePasswordSupplier.get(), manifest.getChallengePassword());
-        String rsn = rsnSupplier.get();
         String teamName = manifest.getTeamName();
         boolean scheduled = now.isBefore(manifest.getStartsAt());
 
@@ -130,19 +130,10 @@ public final class BingoPasswordOverlay extends OverlayPanel
                 .build());
         }
 
-        if (rsn != null && !rsn.trim().isEmpty())
-        {
-            panel.getChildren().add(LineComponent.builder()
-                .left("RSN: " + rsn.trim())
-                .leftColor(IDENTITY_COLOR)
-                .build());
-        }
-        // Always shown, even with no team yet, so a player who hasn't
-        // joined a team still sees that the event is tracking them rather
-        // than the line silently vanishing.
+        addPlayerName(panel);
+        String missingTeam = manifest.hasParticipation() ? "No team yet" : "Unknown";
         panel.getChildren().add(LineComponent.builder()
-            .left("Team: " + (teamName != null && !teamName.trim().isEmpty()
-                ? teamName.trim() : "No team yet"))
+            .left("Team: " + (teamName == null ? missingTeam : teamName))
             .leftColor(IDENTITY_COLOR)
             .build());
         if (eventPassword != null && !eventPassword.trim().isEmpty())
@@ -157,6 +148,18 @@ public final class BingoPasswordOverlay extends OverlayPanel
             panel.getChildren().add(LineComponent.builder()
                 .left(challengePassword)
                 .leftColor(challengePasswordColorSupplier.get())
+                .build());
+        }
+    }
+
+    private void addPlayerName(PanelComponent panel)
+    {
+        String rsn = rsnSupplier.get();
+        if (rsn != null && !rsn.trim().isEmpty())
+        {
+            panel.getChildren().add(LineComponent.builder()
+                .left("RSN: " + rsn.trim())
+                .leftColor(IDENTITY_COLOR)
                 .build());
         }
     }
