@@ -7,6 +7,7 @@ import com.clanhq.verifier.bingo.model.BingoManifest;
 import com.clanhq.verifier.bingo.model.RaidProgress;
 import com.clanhq.verifier.bingo.model.BingoCharacterSubmission;
 import com.clanhq.verifier.bingo.transport.BingoApiClient;
+import com.clanhq.verifier.bingo.transport.BingoTransportResult;
 import com.clanhq.verifier.bingo.service.BingoScreenshotService;
 import com.clanhq.verifier.service.LocalPlayerSnapshotService;
 import com.clanhq.verifier.service.SubmissionConsentService;
@@ -16,6 +17,7 @@ import java.awt.image.BufferedImage;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
@@ -36,6 +38,7 @@ public final class BingoFeature implements ClanHQFeature
     private final ItemManager itemManager;
     private final Supplier<ClanHQVerifierConfig.BingoSubmitMode> submitModeSupplier;
     private final Runnable overviewChanged;
+    private final AtomicLong manifestRequest = new AtomicLong();
     private volatile BingoManifest manifest;
     private volatile RaidProgress raidProgress = RaidProgress.empty();
     private volatile boolean running;
@@ -122,17 +125,18 @@ public final class BingoFeature implements ClanHQFeature
 
     public void refreshManifest()
     {
+        long request = manifestRequest.incrementAndGet();
         panel.setLoading();
         apiClient.fetchManifest().thenAccept(result ->
             SwingUtilities.invokeLater(() ->
             {
-                if (!running)
+                if (!running || request != manifestRequest.get())
                 {
                     return;
                 }
                 result.getManifest().ifPresentOrElse(value ->
                 {
-                    if (manifest == null
+                    if (!value.isTrackingEnabled() || manifest == null
                         || !manifest.getEventId().equals(value.getEventId()))
                     {
                         pendingCharacterSubmission = null;
@@ -143,6 +147,8 @@ public final class BingoFeature implements ClanHQFeature
                 }, () ->
                 {
                     manifest = null;
+                    pendingCharacterSubmission = null;
+                    overviewChanged.run();
                     panel.showManifestError(result.getMessage(),
                         result.getSiteUrl().orElse(null));
                 });
@@ -172,10 +178,10 @@ public final class BingoFeature implements ClanHQFeature
     public void submitCharacter()
     {
         BingoManifest active = manifest;
-        if (!running || active == null)
+        if (!running || active == null || !active.isTrackingEnabled())
         {
             panel.showCharacterSubmission(false,
-                "Load an active Bingo board first.");
+                "Character submissions require a Bingo board with tracking enabled.");
             return;
         }
         if (!active.getCharacterCheck().canSubmit())
@@ -199,6 +205,10 @@ public final class BingoFeature implements ClanHQFeature
         }
         clientThread.invokeLater(() ->
         {
+            if (!canSubmitForEvent(active.getEventId()))
+            {
+                return;
+            }
             try
             {
                 BingoCharacterSubmission captured =
@@ -218,6 +228,10 @@ public final class BingoFeature implements ClanHQFeature
 
     private void deliverCharacter(BingoCharacterSubmission submission)
     {
+        if (!canSubmitForEvent(submission.getEventId()))
+        {
+            return;
+        }
         apiClient.submitCharacter(submission).thenAccept(result ->
             SwingUtilities.invokeLater(() ->
             {
@@ -274,7 +288,7 @@ public final class BingoFeature implements ClanHQFeature
         }
 
         BingoManifest active = manifest;
-        if (active == null)
+        if (active == null || !active.isTrackingEnabled())
         {
             return;
         }
@@ -327,6 +341,15 @@ public final class BingoFeature implements ClanHQFeature
     private void submitDrop(BingoDrop bingoDrop, BingoManifest active,
         BingoPanel.PendingDropHandle handle)
     {
+        String unavailable = "Tracking is no longer active for this Bingo event.";
+        if (!canSubmitForEvent(bingoDrop.getEventId()))
+        {
+            if (handle != null)
+            {
+                SwingUtilities.invokeLater(() -> handle.markResult(false, unavailable));
+            }
+            return;
+        }
         if (handle != null)
         {
             SwingUtilities.invokeLater(handle::markSending);
@@ -336,7 +359,9 @@ public final class BingoFeature implements ClanHQFeature
                 ? screenshotService.capture(bingoDrop, active.getName())
                     .handle((bytes, error) -> error == null ? bytes : null)
                 : CompletableFuture.completedFuture(null);
-        screenshot.thenCompose(bytes -> apiClient.submit(bingoDrop, bytes))
+        screenshot.thenCompose(bytes -> canSubmitForEvent(bingoDrop.getEventId())
+            ? apiClient.submit(bingoDrop, bytes)
+            : CompletableFuture.completedFuture(new BingoTransportResult(false, unavailable)))
             .thenAccept(result ->
             SwingUtilities.invokeLater(() ->
             {
@@ -354,5 +379,12 @@ public final class BingoFeature implements ClanHQFeature
                         result.isSuccessful(), result.getMessage());
                 }
             }));
+    }
+
+    private boolean canSubmitForEvent(String eventId)
+    {
+        BingoManifest current = manifest;
+        return running && current != null && current.isTrackingEnabled()
+            && current.getEventId().equals(eventId);
     }
 }

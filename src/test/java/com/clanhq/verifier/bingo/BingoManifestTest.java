@@ -4,7 +4,10 @@ import com.clanhq.verifier.bingo.model.BingoManifest;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 
 public final class BingoManifestTest
 {
@@ -16,6 +19,28 @@ public final class BingoManifestTest
         + "\"ends_at\":\"2026-01-08T00:00:00Z\","
         + "\"items\":[{\"item_id\":1,\"name\":\"Item\","
         + "\"minimum_quantity\":1,\"points\":1}]";
+
+    @Test
+    public void disabledTrackingCannotSupplyEligibleLoot()
+    {
+        BingoManifest full = BingoManifest.fromJson(BASE_JSON + "}");
+        assertTrue(full.isTrackingEnabled());
+        assertTrue(full.findItem(1).isPresent());
+        BingoManifest manual = BingoManifest.fromJson(BASE_JSON + ",\"tracking_enabled\":false}");
+        assertFalse(manual.isTrackingEnabled());
+        assertFalse(manual.findItem(1).isPresent());
+    }
+
+    @Test
+    public void emptyCatalogRequiresAnExplicitReadOnlyBoard()
+    {
+        String manual = BingoPanelTest.MANUAL_EVENT;
+        assertEquals("https://example.com/events/20", BingoManifest.fromJson(manual).getSiteUrl());
+        assertThrows(IllegalArgumentException.class, () -> BingoManifest.fromJson(
+            manual.replace(",\"tracking_enabled\":false", "")));
+        assertThrows(IllegalArgumentException.class, () -> BingoManifest.fromJson(
+            manual.replace("false", "true")));
+    }
 
     @Test
     public void parsesEventAndChallengePasswordsWhenPresent()

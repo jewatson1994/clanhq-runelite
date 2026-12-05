@@ -177,12 +177,15 @@ final class BingoPanel extends JPanel
         siteUrl = manifest.getSiteUrl();
         titleLabel.setText("Bingo Companion");
         eventLabel.setText(wrappedText(manifest.getName()));
-        participationLabel.setText(manifest.isJoined() ? "Joined" : "Not joined");
-        teamLabel.setText("Team: "
-            + (manifest.getTeamName() == null
-                ? "Unassigned" : manifest.getTeamName()));
-        trackingLabel.setText("Tracking: Active");
-        showStatus("Ready to track eligible Bingo drops.");
+        String participation = manifest.isJoined() ? "Joined" : "Not joined";
+        participationLabel.setText(manifest.hasParticipation() ? participation : "RSVP: Unknown");
+        String missingTeam = manifest.hasParticipation() ? "Unassigned" : "Unknown";
+        teamLabel.setText("Team: " + (manifest.getTeamName() == null
+            ? missingTeam : manifest.getTeamName()));
+        boolean tracking = manifest.isTrackingEnabled();
+        trackingLabel.setText(tracking ? "Tracking: Active" : "Tracking: Inactive");
+        showStatus(tracking ? "Ready to track eligible Bingo drops."
+            : "Use manual screenshots for this board. Automatic drop tracking is off.");
     }
 
     void showManifestError(String message, String responseSiteUrl)

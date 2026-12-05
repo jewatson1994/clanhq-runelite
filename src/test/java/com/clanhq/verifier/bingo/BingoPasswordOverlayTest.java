@@ -48,6 +48,16 @@ public final class BingoPasswordOverlayTest
     }
 
     @Test
+    public void manualEventShowsItsNameAndCurrentPlayerWithoutTrackingOrPassword()
+    {
+        BingoManifest event = BingoManifest.fromJson(BingoPanelTest.MANUAL_EVENT);
+        BingoPasswordOverlay overlay = overlay(event, "", Clock.fixed(START, PLAYER_ZONE));
+        assertScreenshot(overlay, line("Climbing the Ladder", Color.WHITE),
+            line("RSN: Player", Color.LIGHT_GRAY), line("Team: Unknown", Color.LIGHT_GRAY),
+            line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
+    }
+
+    @Test
     public void standaloneChallengeScreenshotsFollowTheLoggedInCharacter()
     {
         BingoPasswordOverlay overlay = overlay(null, "  solo-code  ", Clock.fixed(START, PLAYER_ZONE));

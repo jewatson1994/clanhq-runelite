@@ -131,12 +131,9 @@ public final class BingoPasswordOverlay extends OverlayPanel
         }
 
         addPlayerName(panel);
-        // Always shown, even with no team yet, so a player who hasn't
-        // joined a team still sees that the event is tracking them rather
-        // than the line silently vanishing.
+        String missingTeam = manifest.hasParticipation() ? "No team yet" : "Unknown";
         panel.getChildren().add(LineComponent.builder()
-            .left("Team: " + (teamName != null && !teamName.trim().isEmpty()
-                ? teamName.trim() : "No team yet"))
+            .left("Team: " + (teamName == null ? missingTeam : teamName))
             .leftColor(IDENTITY_COLOR)
             .build());
         if (eventPassword != null && !eventPassword.trim().isEmpty())
