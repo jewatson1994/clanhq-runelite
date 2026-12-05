@@ -25,6 +25,7 @@ public final class BingoPasswordOverlayTest
     private static final int WIDTH = 256;
     private static final int HEIGHT = 240;
     private final PanelComponent expectedPanel = new PanelComponent();
+    private final AtomicReference<String> playerName = new AtomicReference<>("Player");
 
     @Test
     public void timestampAdvancesAcrossUtcMidnightAsScheduledEventStarts()
@@ -47,11 +48,19 @@ public final class BingoPasswordOverlayTest
     }
 
     @Test
-    public void standaloneChallengeIncludesUtcTimestamp()
+    public void standaloneChallengeScreenshotsFollowTheLoggedInCharacter()
     {
         BingoPasswordOverlay overlay = overlay(null, "  solo-code  ", Clock.fixed(START, PLAYER_ZONE));
 
+        assertScreenshot(overlay, line("RSN: Player", Color.LIGHT_GRAY), line("solo-code", Color.WHITE),
+            line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
+
+        playerName.set(null);
         assertScreenshot(overlay, line("solo-code", Color.WHITE),
+            line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
+
+        playerName.set("Second Iron");
+        assertScreenshot(overlay, line("RSN: Second Iron", Color.LIGHT_GRAY), line("solo-code", Color.WHITE),
             line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
     }
 
@@ -65,7 +74,7 @@ public final class BingoPasswordOverlayTest
 
     private BingoPasswordOverlay overlay(BingoManifest manifest, String challenge, Clock clock)
     {
-        return new BingoPasswordOverlay(() -> manifest, () -> "Player",
+        return new BingoPasswordOverlay(() -> manifest, playerName::get,
             () -> challenge, () -> Color.WHITE, () -> Color.WHITE, clock);
     }
 

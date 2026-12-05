@@ -57,7 +57,8 @@ as drops.
 
 For manual screenshots, open the plugin's **Bingo** settings and turn on
 **Enabled** and **Display Overlay**. During a bingo or a local password
-challenge, the overlay shows the current UTC date and time down to the second.
+challenge, the overlay shows your logged-in RuneScape name and the current UTC
+date and time down to the second. The name changes when you switch characters.
 
 Automatic gameplay screenshots are disabled by default. A player may opt in to capture
 RuneLite's next rendered frame for accepted Bingo drops. The image is resized
