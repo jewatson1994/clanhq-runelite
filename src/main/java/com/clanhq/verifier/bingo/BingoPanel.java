@@ -42,9 +42,9 @@ final class BingoPanel extends JPanel
     private static final Color BUTTON_TEXT_COLOR = new Color(0x24, 0x15, 0x05);
 
     private final JLabel titleLabel = new JLabel("Bingo Companion");
-    private final JLabel eventLabel = new JLabel("No active Bingo");
-    private final JLabel participationLabel = new JLabel("Not joined");
-    private final JLabel teamLabel = new JLabel("Team: Unassigned");
+    private final JLabel eventLabel = new JLabel("Bingo board");
+    private final JLabel participationLabel = new JLabel("RSVP: Unknown");
+    private final JLabel teamLabel = new JLabel("Team: Unknown");
     private final JLabel trackingLabel = new JLabel("Tracking: Inactive");
     private final JLabel statusLabel = new JLabel();
     private final JPanel userActivityCards = new JPanel();
@@ -167,6 +167,7 @@ final class BingoPanel extends JPanel
     void setLoading()
     {
         refreshButton.setEnabled(false);
+        eventLabel.setText("Bingo board");
         showStatus("Loading the active Bingo event...");
     }
 
@@ -175,7 +176,7 @@ final class BingoPanel extends JPanel
         refreshButton.setEnabled(true);
         siteUrl = manifest.getSiteUrl();
         titleLabel.setText("Bingo Companion");
-        eventLabel.setText("Bingo Status");
+        eventLabel.setText(wrappedText(manifest.getName()));
         participationLabel.setText(manifest.isJoined() ? "Joined" : "Not joined");
         teamLabel.setText("Team: "
             + (manifest.getTeamName() == null
@@ -188,9 +189,9 @@ final class BingoPanel extends JPanel
     {
         refreshButton.setEnabled(true);
         siteUrl = responseSiteUrl;
-        eventLabel.setText("No active Bingo");
-        participationLabel.setText("Not joined");
-        teamLabel.setText("Team: Unassigned");
+        eventLabel.setText("Bingo board unavailable");
+        participationLabel.setText("RSVP: Unknown");
+        teamLabel.setText("Team: Unknown");
         trackingLabel.setText("Tracking: Inactive");
         showStatus(message);
     }
@@ -442,8 +443,13 @@ final class BingoPanel extends JPanel
 
     private void showStatus(String message)
     {
-        statusLabel.setText("<html><body style='width: " + WRAP_WIDTH
-            + "px'>" + escapeHtml(message) + "</body></html>");
+        statusLabel.setText(wrappedText(message));
+    }
+
+    private static String wrappedText(String text)
+    {
+        return "<html><body style='width: " + WRAP_WIDTH
+            + "px'>" + escapeHtml(text) + "</body></html>";
     }
 
     private static String relativeTime(Instant occurredAt)
