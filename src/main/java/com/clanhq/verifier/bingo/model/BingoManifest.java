@@ -15,6 +15,7 @@ import java.util.Optional;
 public final class BingoManifest
 {
     private final String eventId;
+    private final String activityEventId;
     private final String name;
     private final Instant startsAt;
     private final Instant endsAt;
@@ -77,16 +78,17 @@ public final class BingoManifest
         String eventPassword, String challengePassword)
     {
         this(eventId, name, startsAt, endsAt, items, characterCheck, serverName,
-            siteUrl, Boolean.valueOf(joined), teamName, eventPassword, challengePassword);
+            siteUrl, Boolean.valueOf(joined), teamName, eventPassword, challengePassword, null);
     }
 
     private BingoManifest(String eventId, String name, Instant startsAt,
         Instant endsAt, List<BingoItem> items,
         BingoCharacterCheckStatus characterCheck, String serverName, String siteUrl,
         Boolean joined, String teamName,
-        String eventPassword, String challengePassword)
+        String eventPassword, String challengePassword, String activityEventId)
     {
         this.eventId = eventId;
+        this.activityEventId = activityEventId;
         this.name = name;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
@@ -185,7 +187,8 @@ public final class BingoManifest
             joined,
             teamName,
             optionalNullableText(root, "event_password"),
-            optionalNullableText(root, "challenge_password"));
+            optionalNullableText(root, "challenge_password"),
+            optionalNullableText(root, "activity_event_id"));
     }
 
     private static String text(JsonObject value, String key)
@@ -239,6 +242,11 @@ public final class BingoManifest
     public String getEventId()
     {
         return eventId;
+    }
+
+    public String getActivityEventId()
+    {
+        return activityEventId;
     }
 
     public String getName()

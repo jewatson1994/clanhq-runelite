@@ -1,6 +1,7 @@
 package com.clanhq.verifier.bingo.transport;
 
 import com.clanhq.verifier.ClanHQVerifierConfig;
+import com.clanhq.verifier.bingo.model.BingoActivity;
 import com.clanhq.verifier.bingo.model.BingoDrop;
 import com.clanhq.verifier.bingo.model.BingoCharacterSubmission;
 import com.clanhq.verifier.bingo.model.BingoManifest;
@@ -12,6 +13,7 @@ import java.io.IOException;
 import java.util.concurrent.CompletableFuture;
 import okhttp3.Call;
 import okhttp3.Callback;
+import okhttp3.HttpUrl;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.OkHttpClient;
@@ -87,6 +89,45 @@ public final class BingoApiClient
                 {
                     future.complete(new BingoManifestResult(null,
                         "ClanHQ returned an invalid Bingo board."));
+                }
+            }
+        });
+        return future;
+    }
+
+    public CompletableFuture<BingoActivity> fetchActivity(String publicEventId)
+    {
+        String baseUrl = configuredBaseUrl();
+        if (baseUrl == null)
+        {
+            return CompletableFuture.failedFuture(new IOException("ClanHQ is not paired."));
+        }
+        HttpUrl url = HttpUrl.get(baseUrl + "/api/v1/bingo/activity").newBuilder()
+            .addQueryParameter("event_id", publicEventId).build();
+        Request request = request(url.toString()).get().build();
+        CompletableFuture<BingoActivity> future = new CompletableFuture<>();
+        httpClient.newCall(request).enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException error)
+            {
+                future.completeExceptionally(error);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                try (Response closeable = response)
+                {
+                    if (!response.isSuccessful() || response.body() == null)
+                    {
+                        throw new IOException("Bingo Activity is unavailable.");
+                    }
+                    future.complete(BingoActivity.fromJson(response.body().string(), publicEventId));
+                }
+                catch (IOException | RuntimeException error)
+                {
+                    future.completeExceptionally(error);
                 }
             }
         });

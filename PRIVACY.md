@@ -46,3 +46,8 @@ longer owns an active clan member.
 Bingo screenshots are disabled by default. When a player enables them, an
 accepted board drop may include a watermarked gameplay screenshot captured in
 memory and sent to ClanHQ. The plugin does not save that screenshot to disk.
+
+Bingo Activity requests recent drops for the active event from the paired
+ClanHQ server. Other eligible viewers can see the submitted item, RSN, team,
+quantity, and time when available. Credits recorded on the board show the
+team and tile. The activity feed contains no screenshots or Discord review links.
