@@ -15,6 +15,7 @@ import java.util.Optional;
 public final class BingoManifest
 {
     private final String eventId;
+    private final String activityEventId;
     private final String name;
     private final Instant startsAt;
     private final Instant endsAt;
@@ -23,7 +24,7 @@ public final class BingoManifest
     private final BingoCharacterCheckStatus characterCheck;
     private final String serverName;
     private final String siteUrl;
-    private final boolean joined;
+    private final Boolean joined;
     private final String teamName;
     private final String eventPassword;
     private final String challengePassword;
@@ -76,7 +77,18 @@ public final class BingoManifest
         boolean joined, String teamName,
         String eventPassword, String challengePassword)
     {
+        this(eventId, name, startsAt, endsAt, items, characterCheck, serverName,
+            siteUrl, Boolean.valueOf(joined), teamName, eventPassword, challengePassword, null);
+    }
+
+    private BingoManifest(String eventId, String name, Instant startsAt,
+        Instant endsAt, List<BingoItem> items,
+        BingoCharacterCheckStatus characterCheck, String serverName, String siteUrl,
+        Boolean joined, String teamName,
+        String eventPassword, String challengePassword, String activityEventId)
+    {
         this.eventId = eventId;
+        this.activityEventId = activityEventId;
         this.name = name;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
@@ -110,19 +122,30 @@ public final class BingoManifest
             throw new IllegalArgumentException("Unsupported Bingo manifest");
         }
         JsonArray rawItems = root.getAsJsonArray("items");
-        if (rawItems == null || rawItems.size() == 0)
+        JsonElement tracking = root.get("tracking_enabled");
+        if (tracking != null && (!tracking.isJsonPrimitive()
+            || !tracking.getAsJsonPrimitive().isBoolean()))
+        {
+            throw new IllegalArgumentException("Invalid Bingo tracking setting");
+        }
+        boolean trackingEnabled = tracking == null || tracking.getAsBoolean();
+        if (rawItems == null || (trackingEnabled && rawItems.size() == 0))
         {
             throw new IllegalArgumentException("Bingo board has no items");
         }
         List<BingoItem> items = new ArrayList<>();
-        for (JsonElement element : rawItems)
+        if (trackingEnabled)
         {
-            JsonObject item = element.getAsJsonObject();
-            items.add(new BingoItem(
-                integer(item, "item_id"),
-                text(item, "name"),
-                integer(item, "minimum_quantity"),
-                integer(item, "points")));
+            for (JsonElement element : rawItems)
+            {
+                JsonObject item = element.getAsJsonObject();
+                items.add(new BingoItem(
+                    integer(item, "item_id"),
+                    text(item, "name"),
+                    integer(item, "minimum_quantity"),
+                    integer(item, "points"),
+                    optionalNullableText(item, "raid")));
+            }
         }
         BingoCharacterCheckStatus characterCheck =
             BingoCharacterCheckStatus.empty();
@@ -137,15 +160,18 @@ public final class BingoManifest
                 optionalNullableText(check, "baseline_captured_at"),
                 optionalNullableText(check, "final_captured_at"));
         }
-        boolean joined = false;
+        Boolean joined = null;
         String teamName = null;
         if (root.has("participation")
             && root.get("participation").isJsonObject())
         {
             JsonObject participation = root.getAsJsonObject("participation");
-            joined = participation.has("joined")
-                && participation.get("joined").isJsonPrimitive()
-                && participation.get("joined").getAsBoolean();
+            JsonElement membership = participation.get("joined");
+            if (membership != null && membership.isJsonPrimitive()
+                && membership.getAsJsonPrimitive().isBoolean())
+            {
+                joined = membership.getAsBoolean();
+            }
             teamName = optionalNullableText(participation, "team");
         }
         return new BingoManifest(
@@ -161,7 +187,8 @@ public final class BingoManifest
             joined,
             teamName,
             optionalNullableText(root, "event_password"),
-            optionalNullableText(root, "challenge_password"));
+            optionalNullableText(root, "challenge_password"),
+            optionalNullableText(root, "activity_event_id"));
     }
 
     private static String text(JsonObject value, String key)
@@ -217,6 +244,11 @@ public final class BingoManifest
         return eventId;
     }
 
+    public String getActivityEventId()
+    {
+        return activityEventId;
+    }
+
     public String getName()
     {
         return name;
@@ -254,7 +286,17 @@ public final class BingoManifest
 
     public boolean isJoined()
     {
-        return joined;
+        return Boolean.TRUE.equals(joined);
+    }
+
+    public boolean hasParticipation()
+    {
+        return joined != null;
+    }
+
+    public boolean isTrackingEnabled()
+    {
+        return !items.isEmpty();
     }
 
     public String getTeamName()
