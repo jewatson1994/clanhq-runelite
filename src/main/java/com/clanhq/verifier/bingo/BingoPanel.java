@@ -1,6 +1,7 @@
 package com.clanhq.verifier.bingo;
 
 import com.clanhq.verifier.bingo.model.BingoManifest;
+import com.clanhq.verifier.bingo.model.BingoActivity;
 import com.clanhq.verifier.bingo.model.RaidProgress;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -14,6 +15,8 @@ import java.awt.image.BufferedImage;
 import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
+import java.time.format.DateTimeFormatter;
 import java.util.function.Consumer;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
@@ -49,7 +52,9 @@ final class BingoPanel extends JPanel
     private final JLabel statusLabel = new JLabel();
     private final JPanel userActivityCards = new JPanel();
     private final JTextArea userActivityLog = new JTextArea();
-    private final JTextArea clanActivity = new JTextArea();
+    private final JPanel bingoActivity = verticalPanel();
+    private static final DateTimeFormatter ACTIVITY_TIME =
+        DateTimeFormatter.ofPattern("MMM d, h:mm a").withZone(ZoneId.systemDefault());
     private final JButton refreshButton = new JButton("Refresh");
     private final JButton siteButton = new JButton("Bingo site ↗");
     private final JLabel raidProgressHeader = sectionLabel("Raid Progress");
@@ -139,19 +144,12 @@ final class BingoPanel extends JPanel
         content.add(userActivityLog);
         content.add(Box.createRigidArea(new Dimension(0, 7)));
 
-        content.add(sectionLabel("Clan Activity"));
-        clanActivity.setEditable(false);
-        clanActivity.setLineWrap(true);
-        clanActivity.setWrapStyleWord(true);
-        clanActivity.setColumns(20);
-        clanActivity.setRows(4);
-        clanActivity.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-        clanActivity.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
-        clanActivity.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
-        clanActivity.setAlignmentX(Component.LEFT_ALIGNMENT);
-        capHeightToPreferred(clanActivity);
-        clanActivity.setText("No recent clan activity.");
-        content.add(clanActivity);
+        content.add(sectionLabel("Bingo Activity"));
+        bingoActivity.setBackground(ColorScheme.DARKER_GRAY_COLOR);
+        bingoActivity.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        bingoActivity.setAlignmentX(Component.LEFT_ALIGNMENT);
+        content.add(bingoActivity);
+        showActivityMessage("Load a bingo to see recent drops.");
         content.add(Box.createRigidArea(new Dimension(0, 7)));
         content.add(Box.createVerticalGlue());
 
@@ -169,6 +167,7 @@ final class BingoPanel extends JPanel
         refreshButton.setEnabled(false);
         eventLabel.setText("Bingo board");
         showStatus("Loading the active Bingo event...");
+        showActivityMessage("Loading Bingo Activity…");
     }
 
     void showManifest(BingoManifest manifest)
@@ -186,6 +185,10 @@ final class BingoPanel extends JPanel
         trackingLabel.setText(tracking ? "Tracking: Active" : "Tracking: Inactive");
         showStatus(tracking ? "Ready to track eligible Bingo drops."
             : "Use manual screenshots for this board. Automatic drop tracking is off.");
+        if (manifest.getActivityEventId() == null)
+        {
+            showActivityMessage("Activity is unavailable for this bingo.");
+        }
     }
 
     void showManifestError(String message, String responseSiteUrl)
@@ -197,6 +200,67 @@ final class BingoPanel extends JPanel
         teamLabel.setText("Team: Unknown");
         trackingLabel.setText("Tracking: Inactive");
         showStatus(message);
+        showActivityMessage("Load a bingo to see recent drops.");
+    }
+
+    void showActivityMessage(String message)
+    {
+        bingoActivity.removeAll();
+        addActivityLine(message, ColorScheme.LIGHT_GRAY_COLOR);
+        finishActivityLayout();
+    }
+
+    void showActivity(BingoActivity feed)
+    {
+        bingoActivity.removeAll();
+        for (BingoActivity.Entry entry : feed.entries)
+        {
+            if (bingoActivity.getComponentCount() > 0)
+            {
+                bingoActivity.add(Box.createRigidArea(new Dimension(0, 8)));
+            }
+            String title = entry.item + (entry.quantity > 1 ? " ×" + entry.quantity : "");
+            addActivityLine(title, Color.WHITE);
+            String attribution;
+            if (entry.board)
+            {
+                attribution = "Board credit" + (entry.ordinal > 1 ? " #" + entry.ordinal : "");
+            }
+            else
+            {
+                attribution = entry.player == null ? "Reported drop" : entry.player;
+            }
+            if (entry.team != null)
+            {
+                attribution += " · " + entry.team;
+            }
+            addActivityLine(attribution, ColorScheme.LIGHT_GRAY_COLOR);
+            addActivityLine(ACTIVITY_TIME.format(entry.occurredAt), ColorScheme.LIGHT_GRAY_COLOR);
+        }
+        if (feed.boardUnavailable)
+        {
+            addActivityLine("Board updates are temporarily unavailable.", ColorScheme.LIGHT_GRAY_COLOR);
+        }
+        else if (feed.entries.isEmpty())
+        {
+            addActivityLine("No drops recorded for this bingo yet.", ColorScheme.LIGHT_GRAY_COLOR);
+        }
+        finishActivityLayout();
+    }
+
+    private void addActivityLine(String text, Color color)
+    {
+        JLabel line = new JLabel(wrappedText(text));
+        line.setForeground(color);
+        line.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bingoActivity.add(line);
+    }
+
+    private void finishActivityLayout()
+    {
+        capHeightToPreferred(bingoActivity);
+        bingoActivity.revalidate();
+        bingoActivity.repaint();
     }
 
     void showParticipation(boolean joined, String teamName, String message)

@@ -14,6 +14,7 @@ import com.clanhq.verifier.service.SubmissionConsentService;
 import com.clanhq.verifier.feature.ClanHQFeature;
 import com.clanhq.verifier.loot.ObservedDrop;
 import java.awt.image.BufferedImage;
+import java.awt.event.HierarchyEvent;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.concurrent.CompletableFuture;
@@ -22,6 +23,7 @@ import java.util.function.BooleanSupplier;
 import java.util.function.Supplier;
 import javax.swing.JComponent;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.callback.ClientThread;
@@ -30,6 +32,8 @@ public final class BingoFeature implements ClanHQFeature
 {
     private final BingoApiClient apiClient;
     private final BingoPanel panel;
+    private final Timer activityTimer;
+    private BingoManifest activityInFlight;
     private final BingoScreenshotService screenshotService;
     private final BooleanSupplier screenshotsEnabled;
     private final LocalPlayerSnapshotService snapshotService;
@@ -65,6 +69,20 @@ public final class BingoFeature implements ClanHQFeature
         this.submitModeSupplier = submitModeSupplier;
         this.overviewChanged = overviewChanged;
         this.panel = new BingoPanel(this::refreshAll);
+        this.activityTimer = new Timer(30_000, event ->
+        {
+            if (panel.isShowing())
+            {
+                refreshActivity();
+            }
+        });
+        panel.addHierarchyListener(event ->
+        {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && panel.isShowing())
+            {
+                refreshActivity();
+            }
+        });
     }
 
     @Override
@@ -101,6 +119,7 @@ public final class BingoFeature implements ClanHQFeature
     public void startUp()
     {
         running = true;
+        activityTimer.start();
         refreshAll();
     }
 
@@ -108,6 +127,8 @@ public final class BingoFeature implements ClanHQFeature
     public void shutDown()
     {
         running = false;
+        activityTimer.stop();
+        manifestRequest.incrementAndGet();
         manifest = null;
         raidProgress = RaidProgress.empty();
         pendingCharacterSubmission = null;
@@ -144,6 +165,7 @@ public final class BingoFeature implements ClanHQFeature
                     manifest = value;
                     overviewChanged.run();
                     panel.showManifest(value);
+                    refreshActivity();
                 }, () ->
                 {
                     manifest = null;
@@ -152,6 +174,36 @@ public final class BingoFeature implements ClanHQFeature
                     panel.showManifestError(result.getMessage(),
                         result.getSiteUrl().orElse(null));
                 });
+            }));
+    }
+
+    private void refreshActivity()
+    {
+        BingoManifest active = manifest;
+        if (!running || active == null || active.getActivityEventId() == null || activityInFlight == active)
+        {
+            return;
+        }
+        activityInFlight = active;
+        long request = manifestRequest.get();
+        apiClient.fetchActivity(active.getActivityEventId()).whenComplete((feed, error) ->
+            SwingUtilities.invokeLater(() ->
+            {
+                if (activityInFlight == active)
+                {
+                    activityInFlight = null;
+                }
+                if (running && manifest == active && request == manifestRequest.get())
+                {
+                    if (error == null)
+                    {
+                        panel.showActivity(feed);
+                    }
+                    else
+                    {
+                        panel.showActivityMessage("Bingo Activity is temporarily unavailable.");
+                    }
+                }
             }));
     }
 
@@ -377,6 +429,10 @@ public final class BingoFeature implements ClanHQFeature
                 {
                     panel.showUserActivityDelivery(bingoDrop.getItem().getName(),
                         result.isSuccessful(), result.getMessage());
+                }
+                if (result.isSuccessful() && manifest == active)
+                {
+                    refreshActivity();
                 }
             }));
     }
