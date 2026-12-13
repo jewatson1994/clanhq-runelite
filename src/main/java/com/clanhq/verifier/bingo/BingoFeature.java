@@ -177,6 +177,22 @@ public final class BingoFeature implements ClanHQFeature
             }));
     }
 
+    private AsyncBufferedImage activityIcon(BingoManifest active, String name)
+    {
+        // Activity rows carry display names only. A board goal may cover several items.
+        if (itemManager != null)
+        {
+            for (BingoItem item : active.getItems())
+            {
+                if (item.getName().equalsIgnoreCase(name))
+                {
+                    return itemManager.getImage(item.getItemId());
+                }
+            }
+        }
+        return null;
+    }
+
     private void refreshActivity()
     {
         BingoManifest active = manifest;
@@ -197,7 +213,7 @@ public final class BingoFeature implements ClanHQFeature
                 {
                     if (error == null)
                     {
-                        panel.showActivity(feed);
+                        panel.showActivity(feed, name -> activityIcon(active, name));
                     }
                     else
                     {

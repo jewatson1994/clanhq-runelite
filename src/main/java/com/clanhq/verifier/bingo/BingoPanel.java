@@ -12,6 +12,7 @@ import java.awt.Font;
 import java.net.URI;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.function.Function;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
@@ -115,8 +116,8 @@ final class BingoPanel extends JPanel
         content.add(Box.createRigidArea(new Dimension(0, 7)));
 
         content.add(sectionLabel("Bingo Activity"));
-        bingoActivity.setBackground(ColorScheme.DARKER_GRAY_COLOR);
-        bingoActivity.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        content.add(Box.createRigidArea(new Dimension(0, 4)));
+        bingoActivity.setOpaque(false);
         bingoActivity.setAlignmentX(Component.LEFT_ALIGNMENT);
         content.add(bingoActivity);
         showActivityMessage("Load a bingo to see recent drops.");
@@ -180,32 +181,28 @@ final class BingoPanel extends JPanel
         finishActivityLayout();
     }
 
-    void showActivity(BingoActivity feed)
+    void showActivity(BingoActivity feed, Function<String, AsyncBufferedImage> icons)
     {
         bingoActivity.removeAll();
         for (BingoActivity.Entry entry : feed.entries)
         {
-            if (bingoActivity.getComponentCount() > 0)
+            String attribution = entry.team;
+            if (!entry.board && entry.player != null && !entry.player.isBlank())
             {
-                bingoActivity.add(Box.createRigidArea(new Dimension(0, 8)));
+                attribution = entry.player + (entry.team == null ? "" : "\n" + entry.team);
             }
-            String title = entry.item + (entry.quantity > 1 ? " ×" + entry.quantity : "");
-            addActivityLine(title, Color.WHITE);
-            String attribution;
+            ActivityCard card = new ActivityCard(entry.item, entry.quantity, attribution,
+                icons.apply(entry.item), ACTIVITY_TIME.format(entry.occurredAt));
             if (entry.board)
             {
-                attribution = "Board credit" + (entry.ordinal > 1 ? " #" + entry.ordinal : "");
+                String credit = "Board credit" + (entry.ordinal > 1 ? " #" + entry.ordinal : "");
+                card.setStatus("◆", credit, new Color(0xF6C96E));
             }
             else
             {
-                attribution = entry.player == null ? "Reported drop" : entry.player;
+                card.setStatus("✓", "Drop", new Color(0x7CD9A4));
             }
-            if (entry.team != null)
-            {
-                attribution += " · " + entry.team;
-            }
-            addActivityLine(attribution, ColorScheme.LIGHT_GRAY_COLOR);
-            addActivityLine(ACTIVITY_TIME.format(entry.occurredAt), ColorScheme.LIGHT_GRAY_COLOR);
+            bingoActivity.add(card);
         }
         if (feed.boardUnavailable)
         {

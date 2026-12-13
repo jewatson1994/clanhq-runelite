@@ -1,6 +1,7 @@
 package com.clanhq.verifier.bingo;
 
 import com.clanhq.verifier.ClanHQVerifierConfig;
+import com.clanhq.verifier.bingo.model.BingoActivity;
 import com.clanhq.verifier.bingo.model.BingoCharacterCheckStatus;
 import com.clanhq.verifier.bingo.model.BingoItem;
 import com.clanhq.verifier.bingo.model.BingoManifest;
@@ -17,6 +18,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JLabel;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import net.runelite.client.game.ItemStack;
 import okhttp3.MediaType;
@@ -49,6 +51,51 @@ public class BingoPanelTest
     {
         return "{\"event_id\":\"20\",\"recent_activity\":[" + String.join(",", rows)
             + "],\"board_available\":" + boardAvailable + "}";
+    }
+
+    @Test
+    public void sharedCardsPreserveRepeatedDropsAndReplaceTheFeedOnRefresh() throws Exception
+    {
+        SwingUtilities.invokeAndWait(() ->
+        {
+            BingoPanel panel = new BingoPanel(() -> { });
+            BingoActivity feed = BingoActivity.fromJson(activity(true, DROP, DROP, BOARD), "20");
+            panel.showActivity(feed, name -> null);
+            List<ActivityCard> cards = activityCards(panel);
+            assertEquals(3, cards.size());
+            for (ActivityCard drop : cards.subList(0, 2))
+            {
+                List<String> text = labels(drop);
+                assertTrue(text.contains("Hydra claw ×2"));
+                assertTrue(text.contains("Sample RSN\nRed Foxes"));
+                assertTrue(text.contains("Drop"));
+            }
+            List<String> credit = labels(cards.get(2));
+            assertTrue(credit.contains("Board credit #3"));
+            assertTrue(credit.contains("Blue Owls"));
+            assertFalse(credit.contains("Drop"));
+
+            panel.showActivity(BingoActivity.fromJson(activity(true, BOARD), "20"), name -> null);
+            assertEquals(1, activityCards(panel).size());
+            assertFalse(labels(panel).contains("Hydra claw ×2"));
+        });
+    }
+
+    private static List<ActivityCard> activityCards(Container container)
+    {
+        List<ActivityCard> cards = new ArrayList<>();
+        for (Component component : container.getComponents())
+        {
+            if (component instanceof ActivityCard)
+            {
+                cards.add((ActivityCard) component);
+            }
+            else if (component instanceof Container)
+            {
+                cards.addAll(activityCards((Container) component));
+            }
+        }
+        return cards;
     }
 
     @Test
@@ -261,6 +308,10 @@ public class BingoPanelTest
             if (component instanceof JLabel)
             {
                 texts.add(((JLabel) component).getText());
+            }
+            else if (component instanceof JTextArea)
+            {
+                texts.add(((JTextArea) component).getText());
             }
             else if (component instanceof Container)
             {
