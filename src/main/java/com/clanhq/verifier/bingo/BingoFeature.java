@@ -13,7 +13,6 @@ import com.clanhq.verifier.service.LocalPlayerSnapshotService;
 import com.clanhq.verifier.service.SubmissionConsentService;
 import com.clanhq.verifier.feature.ClanHQFeature;
 import com.clanhq.verifier.loot.ObservedDrop;
-import java.awt.image.BufferedImage;
 import java.awt.event.HierarchyEvent;
 import java.time.Instant;
 import java.util.Collection;
@@ -27,6 +26,7 @@ import javax.swing.Timer;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.ItemStack;
 import net.runelite.client.callback.ClientThread;
+import net.runelite.client.util.AsyncBufferedImage;
 
 public final class BingoFeature implements ClanHQFeature
 {
@@ -362,49 +362,30 @@ public final class BingoFeature implements ClanHQFeature
                     : observedDrop.getSourceName(),
                 observedDrop.getObservedAt());
 
-            if (submitModeSupplier.get()
-                == ClanHQVerifierConfig.BingoSubmitMode.MANUAL_CONFIRM)
+            boolean manual = submitModeSupplier.get()
+                == ClanHQVerifierConfig.BingoSubmitMode.MANUAL_CONFIRM;
+            Runnable onSend = manual ? () -> submitDrop(bingoDrop, active) : null;
+            SwingUtilities.invokeLater(() ->
             {
-                BufferedImage icon = itemManager == null
+                AsyncBufferedImage icon = itemManager == null
                     ? null : itemManager.getImage(item.getItemId());
-                SwingUtilities.invokeLater(() -> panel.addPendingUserDrop(
-                    icon, item.getName(), bingoDrop.getQuantity(),
-                    bingoDrop.getSourceName(), bingoDrop.getOccurredAt(),
-                    handle -> submitDrop(bingoDrop, active, handle)));
-            }
-            else
+                panel.addUserDrop(bingoDrop, icon, onSend);
+            });
+            if (!manual)
             {
-                SwingUtilities.invokeLater(() -> panel.showUserActivityDetected(
-                    item.getName(), bingoDrop.getQuantity(),
-                    bingoDrop.getSourceName()));
-                submitDrop(bingoDrop, active, null);
+                submitDrop(bingoDrop, active);
             }
         }
     }
 
-    /**
-     * Captures a screenshot (if enabled) and submits the drop to ClanHQ.
-     * Shared by both submit modes: Automatic calls this immediately after
-     * detection, Manual calls it once the player clicks "Send to ClanHQ"
-     * (or "Retry") on the pending card. When {@code handle} is non-null
-     * the outcome is reported back onto that card; otherwise it goes to
-     * the User Activity log the way automatic submissions always have.
-     */
-    private void submitDrop(BingoDrop bingoDrop, BingoManifest active,
-        BingoPanel.PendingDropHandle handle)
+    private void submitDrop(BingoDrop bingoDrop, BingoManifest active)
     {
         String unavailable = "Tracking is no longer active for this Bingo event.";
         if (!canSubmitForEvent(bingoDrop.getEventId()))
         {
-            if (handle != null)
-            {
-                SwingUtilities.invokeLater(() -> handle.markResult(false, unavailable));
-            }
+            SwingUtilities.invokeLater(() ->
+                panel.showUserActivityDelivery(bingoDrop, false, unavailable));
             return;
-        }
-        if (handle != null)
-        {
-            SwingUtilities.invokeLater(handle::markSending);
         }
         CompletableFuture<byte[]> screenshot =
             screenshotsEnabled.getAsBoolean()
@@ -414,22 +395,15 @@ public final class BingoFeature implements ClanHQFeature
         screenshot.thenCompose(bytes -> canSubmitForEvent(bingoDrop.getEventId())
             ? apiClient.submit(bingoDrop, bytes)
             : CompletableFuture.completedFuture(new BingoTransportResult(false, unavailable)))
-            .thenAccept(result ->
-            SwingUtilities.invokeLater(() ->
+            .exceptionally(error -> new BingoTransportResult(false, "Could not reach ClanHQ."))
+            .thenAccept(result -> SwingUtilities.invokeLater(() ->
             {
                 if (!running)
                 {
                     return;
                 }
-                if (handle != null)
-                {
-                    handle.markResult(result.isSuccessful(), result.getMessage());
-                }
-                else
-                {
-                    panel.showUserActivityDelivery(bingoDrop.getItem().getName(),
-                        result.isSuccessful(), result.getMessage());
-                }
+                panel.showUserActivityDelivery(bingoDrop, result.isSuccessful(),
+                    result.getMessage());
                 if (result.isSuccessful() && manifest == active)
                 {
                     refreshActivity();
