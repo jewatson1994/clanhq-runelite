@@ -16,6 +16,7 @@ public final class BingoManifest
 {
     private final String eventId;
     private final String activityEventId;
+    private final BingoPlaytime playtime;
     private final String name;
     private final Instant startsAt;
     private final Instant endsAt;
@@ -78,17 +79,19 @@ public final class BingoManifest
         String eventPassword, String challengePassword)
     {
         this(eventId, name, startsAt, endsAt, items, characterCheck, serverName,
-            siteUrl, Boolean.valueOf(joined), teamName, eventPassword, challengePassword, null);
+            siteUrl, Boolean.valueOf(joined), teamName, eventPassword, challengePassword, null, null);
     }
 
     private BingoManifest(String eventId, String name, Instant startsAt,
         Instant endsAt, List<BingoItem> items,
         BingoCharacterCheckStatus characterCheck, String serverName, String siteUrl,
         Boolean joined, String teamName,
-        String eventPassword, String challengePassword, String activityEventId)
+        String eventPassword, String challengePassword, String activityEventId,
+        BingoPlaytime playtime)
     {
         this.eventId = eventId;
         this.activityEventId = activityEventId;
+        this.playtime = playtime;
         this.name = name;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
@@ -174,6 +177,7 @@ public final class BingoManifest
             }
             teamName = optionalNullableText(participation, "team");
         }
+        String activityEventId = optionalNullableText(root, "activity_event_id");
         return new BingoManifest(
             text(root, "event_id"),
             text(root, "name"),
@@ -188,7 +192,8 @@ public final class BingoManifest
             teamName,
             optionalNullableText(root, "event_password"),
             optionalNullableText(root, "challenge_password"),
-            optionalNullableText(root, "activity_event_id"));
+            activityEventId,
+            BingoPlaytime.fromJson(root.get("playtime"), activityEventId));
     }
 
     private static String text(JsonObject value, String key)
@@ -247,6 +252,11 @@ public final class BingoManifest
     public String getActivityEventId()
     {
         return activityEventId;
+    }
+
+    public BingoPlaytime getPlaytime()
+    {
+        return playtime;
     }
 
     public String getName()

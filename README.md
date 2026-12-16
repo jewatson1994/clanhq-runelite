@@ -68,6 +68,25 @@ and watermarked with the event name/code, RSN, drop, quantity, and UTC
 timestamp, then uploaded from memory without saving a local screenshot. Team
 events are routed by ClanHQ to the server-configured team channel.
 
+### Bingo playtime
+
+For supported future Bingos, open **Bingo → Playtime** to see shared hours,
+minutes and seconds by character, sorted by play time. Use **Refresh** for the
+latest totals. To include your time, pair ClanHQ and enable both **Bingo →
+Enabled** and **Share bingo playtime**. Sharing is off by default and stays
+on across eligible events until you turn it off. Loot Tracker, drop tracking
+and screenshots are optional for playtime.
+
+- **Play** counts logged-in time with recent keyboard or mouse activity.
+- **Idle** begins after 60 seconds without input in RuneLite.
+- **Total** adds play and idle. Logged-out time and gaps longer than three
+  seconds between game updates are excluded.
+
+The timer estimates activity on an eligible character while the event is
+active. It cannot tell whether you are working on a tile. Fishing without
+clicking may count as idle. A crash or lost connection may lose unsent time.
+See [Privacy](PRIVACY.md) for who can see your totals.
+
 ## Trust boundary
 
 The plugin captures observations only after an explicit member action or an

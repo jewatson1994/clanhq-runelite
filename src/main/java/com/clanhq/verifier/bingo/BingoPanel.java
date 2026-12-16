@@ -37,6 +37,7 @@ final class BingoPanel extends JPanel
     private final JLabel teamLabel = new JLabel("Team: Unknown");
     private final JLabel trackingLabel = new JLabel("Tracking: Inactive");
     private final JLabel statusLabel = new JLabel();
+    private final BingoPlaytimePanel playtime = new BingoPlaytimePanel();
     private final UserActivityPanel userActivity = new UserActivityPanel();
     private final JPanel bingoActivity = verticalPanel();
     private static final DateTimeFormatter ACTIVITY_TIME =
@@ -98,6 +99,7 @@ final class BingoPanel extends JPanel
         JPanel content = verticalPanel();
         content.add(summary);
         content.add(Box.createRigidArea(new Dimension(0, 7)));
+        content.add(playtime);
 
         raidProgressHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
         raidProgressHeader.setVisible(false);
@@ -135,6 +137,7 @@ final class BingoPanel extends JPanel
 
     void setLoading()
     {
+        playtime.showPlaytime(null, false);
         refreshButton.setEnabled(false);
         eventLabel.setText("Bingo board");
         showStatus("Loading the active Bingo event...");
@@ -143,7 +146,13 @@ final class BingoPanel extends JPanel
 
     void showManifest(BingoManifest manifest)
     {
+        showManifest(manifest, false);
+    }
+
+    void showManifest(BingoManifest manifest, boolean sharingTime)
+    {
         refreshButton.setEnabled(true);
+        playtime.showPlaytime(manifest.getPlaytime(), sharingTime);
         siteUrl = manifest.getSiteUrl();
         titleLabel.setText("Bingo Companion");
         eventLabel.setText(wrappedText(manifest.getName()));
@@ -164,6 +173,7 @@ final class BingoPanel extends JPanel
 
     void showManifestError(String message, String responseSiteUrl)
     {
+        playtime.showPlaytime(null, false);
         refreshButton.setEnabled(true);
         siteUrl = responseSiteUrl;
         eventLabel.setText("Bingo board unavailable");

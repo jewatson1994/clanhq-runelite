@@ -5,7 +5,7 @@ credential, or RuneScape credential. Connection settings are blank by default.
 
 ## Local collection
 
-Character data is collected only after the player clicks Character Sync or
+Character snapshots are collected only after the player clicks Character Sync or
 Bingo Character Submit. Those actions read the complete available bank,
 inventory, and equipped-item contents. Evidence remains in memory until the
 request completes or RuneLite closes. Before capture, RuneLite shows the
@@ -51,3 +51,22 @@ Bingo Activity requests recent drops for the active event from the paired
 ClanHQ server. Other eligible viewers can see the submitted item, RSN, team,
 quantity, and time when available. Credits recorded on the board show the
 team and tile. The activity feed contains no screenshots or Discord review links.
+
+## Optional Bingo playtime
+
+**Share bingo playtime** is off by default. With both Bingo and sharing
+enabled, the plugin uses RuneLite's elapsed time since mouse or keyboard
+input to estimate idle time for your eligible logged-in character during
+an active Bingo. It does not read what you type or record mouse positions.
+
+About every 30 seconds and when a session ends, the plugin sends the event
+ID, RSN, batch start time and counts of active and idle seconds to your
+paired ClanHQ server. It uses the existing installation credential. ClanHQ
+stores totals per event and character with the linked Discord user ID and
+the last batch end time to prevent double counting. Participants can view
+RSNs and totals during the event. Event managers can also retrieve them
+afterward. Playtime sharing does not send screenshots or item data.
+
+The setting applies to future eligible events until switched off. Turning
+it off stops collection and discards pending time on this device. Previously
+received totals remain on the server.

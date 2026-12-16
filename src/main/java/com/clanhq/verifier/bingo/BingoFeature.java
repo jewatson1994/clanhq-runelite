@@ -31,6 +31,8 @@ import net.runelite.client.util.AsyncBufferedImage;
 public final class BingoFeature implements ClanHQFeature
 {
     private final BingoApiClient apiClient;
+    private final BingoPlaytimeTracker playtime;
+    private int refreshTicks;
     private final BingoPanel panel;
     private final Timer activityTimer;
     private BingoManifest activityInFlight;
@@ -60,6 +62,7 @@ public final class BingoFeature implements ClanHQFeature
         Runnable overviewChanged)
     {
         this.apiClient = apiClient;
+        this.playtime = new BingoPlaytimeTracker(apiClient::reportPlaytime);
         this.screenshotService = screenshotService;
         this.screenshotsEnabled = screenshotsEnabled;
         this.snapshotService = snapshotService;
@@ -71,7 +74,13 @@ public final class BingoFeature implements ClanHQFeature
         this.panel = new BingoPanel(this::refreshAll);
         this.activityTimer = new Timer(30_000, event ->
         {
-            if (panel.isShowing())
+            // Pick up starts and roster changes even with the sidebar closed.
+            if (++refreshTicks >= 4 && (apiClient.isPlaytimeEnabled()
+                || (panel.isShowing() && manifest != null && manifest.getPlaytime() != null)))
+            {
+                refreshManifest(true);
+            }
+            else if (panel.isShowing())
             {
                 refreshActivity();
             }
@@ -128,6 +137,7 @@ public final class BingoFeature implements ClanHQFeature
     {
         running = false;
         activityTimer.stop();
+        stopPlaytime();
         manifestRequest.incrementAndGet();
         manifest = null;
         raidProgress = RaidProgress.empty();
@@ -146,8 +156,14 @@ public final class BingoFeature implements ClanHQFeature
 
     public void refreshManifest()
     {
+        refreshManifest(false);
+    }
+
+    private void refreshManifest(boolean background)
+    {
+        refreshTicks = 0;
         long request = manifestRequest.incrementAndGet();
-        panel.setLoading();
+        if (!background) { panel.setLoading(); }
         apiClient.fetchManifest().thenAccept(result ->
             SwingUtilities.invokeLater(() ->
             {
@@ -164,10 +180,16 @@ public final class BingoFeature implements ClanHQFeature
                     }
                     manifest = value;
                     overviewChanged.run();
-                    panel.showManifest(value);
-                    refreshActivity();
+                    panel.showManifest(value, apiClient.isPlaytimeEnabled());
+                    if (!background || panel.isShowing()) { refreshActivity(); }
                 }, () ->
                 {
+                    // A brief outage during the timer refresh must not disable an active board.
+                    if (background && result.isTemporaryFailure() && manifest != null
+                        && Instant.now().isBefore(manifest.getEndsAt()))
+                    {
+                        return;
+                    }
                     manifest = null;
                     pendingCharacterSubmission = null;
                     overviewChanged.run();
@@ -175,6 +197,44 @@ public final class BingoFeature implements ClanHQFeature
                         result.getSiteUrl().orElse(null));
                 });
             }));
+    }
+
+    public synchronized void samplePlaytime(String rsn, long nowMillis, long idleMillis)
+    {
+        BingoManifest active = manifest;
+        if (!running || !apiClient.isPlaytimeEnabled())
+        {
+            discardPlaytime();
+            return;
+        }
+        if (active == null || !active.isJoined() || active.getPlaytime() == null
+            || !active.getPlaytime().matchesRsn(rsn)
+            || nowMillis < active.getStartsAt().toEpochMilli()
+            || nowMillis >= active.getEndsAt().toEpochMilli())
+        {
+            stopPlaytime();
+            return;
+        }
+        playtime.sample(active.getPlaytime().getEventId(), rsn, nowMillis, idleMillis);
+    }
+
+    public synchronized void stopPlaytime()
+    {
+        if (apiClient.isPlaytimeEnabled()) { playtime.stop(); }
+        else { discardPlaytime(); }
+    }
+
+    public synchronized void discardPlaytime()
+    {
+        playtime.discard();
+        apiClient.cancelPlaytime();
+    }
+
+    public synchronized void resetConnection()
+    {
+        manifestRequest.incrementAndGet();
+        manifest = null;
+        discardPlaytime();
     }
 
     private AsyncBufferedImage activityIcon(BingoManifest active, String name)

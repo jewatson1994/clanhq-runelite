@@ -104,3 +104,17 @@ $env:JAVA_HOME = (Get-ChildItem .\localonly\temurin17 -Directory | Select-Object
   embeds should show baseline-to-current reserve changes.
 - Verify scheduled, ended, invalid, server-disabled, and missing-code messages
   are distinct and actionable.
+
+## Optional Bingo playtime
+
+- Use a test Bingo starting after the ClanHQ playtime update. Verify that
+  sharing defaults off and no time is reported for a non-participant.
+- Enable **Share bingo playtime** on a paired participant. Keep the sidebar
+  closed while playing, then leave RuneLite untouched for over a minute.
+  Resume input. Expand **Playtime** and refresh after the next upload.
+  Check that Play advances again, Idle stops and Total equals their sum.
+- Log out, hop worlds and try an unassigned character. Verify no double
+  counting or time credited to the wrong character.
+- Disable sharing. Confirm new time stops and earlier totals remain.
+  End the test event and compare against the manager's private Discord
+  `/event playtime` report.

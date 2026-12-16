@@ -30,6 +30,7 @@ import javax.inject.Inject;
 import javax.swing.SwingUtilities;
 import net.runelite.api.Client;
 import net.runelite.api.ChatMessageType;
+import net.runelite.api.Constants;
 import net.runelite.api.GameState;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
@@ -90,7 +91,7 @@ public final class ClanHQVerifierPlugin extends Plugin
     @Inject private SpriteManager spriteManager;
 
     private ClanHQPanel shellPanel;
-    private BingoFeature bingoFeature;
+    private volatile BingoFeature bingoFeature;
     private BingoPasswordOverlay bingoPasswordOverlay;
     private EventFeature eventFeature;
     private EventOverlay eventOverlay;
@@ -127,6 +128,16 @@ public final class ClanHQVerifierPlugin extends Plugin
         if (!ClanHQVerifierConfig.GROUP.equals(event.getGroup()))
         {
             return;
+        }
+        BingoFeature bingo = bingoFeature;
+        if (bingo != null && ("installationToken".equals(event.getKey())
+            || "apiBaseUrl".equals(event.getKey())))
+        {
+            bingo.resetConnection();
+        }
+        if (bingo != null && (!config.bingoPlaytimeEnabled() || !config.bingoEnabled()))
+        {
+            bingo.discardPlaytime();
         }
         if ("bingoEnabled".equals(event.getKey())
             || "eventsEnabled".equals(event.getKey())
@@ -404,6 +415,8 @@ public final class ClanHQVerifierPlugin extends Plugin
     {
         if (event.getGameState() != GameState.LOGGED_IN)
         {
+            BingoFeature bingo = bingoFeature;
+            if (bingo != null) { bingo.stopPlaytime(); }
             loggedInRsn = null;
             if (dailyTasksFeature != null) { dailyTasksFeature.setAccount(null); }
             return;
@@ -427,6 +440,13 @@ public final class ClanHQVerifierPlugin extends Plugin
             return;
         }
         String current = currentRsn();
+        BingoFeature bingo = bingoFeature;
+        if (bingo != null && config.bingoPlaytimeEnabled() && config.bingoEnabled())
+        {
+            int idleTicks = Math.min(client.getMouseIdleTicks(), client.getKeyboardIdleTicks());
+            bingo.samplePlaytime(current, System.currentTimeMillis(),
+                Math.max(0L, idleTicks) * Constants.CLIENT_TICK_LENGTH);
+        }
         // Bind only after login has populated the local player. Stat events
         // arriving earlier must not use the previous character's XP baseline.
         if (dailyTasksFeature != null && dailyTasksFeature.setAccount(current))

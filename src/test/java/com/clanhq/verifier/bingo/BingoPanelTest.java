@@ -18,7 +18,9 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.swing.JLabel;
+import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
+import javax.swing.JToggleButton;
 import javax.swing.SwingUtilities;
 import net.runelite.client.game.ItemStack;
 import okhttp3.MediaType;
@@ -83,19 +85,75 @@ public class BingoPanelTest
 
     private static List<ActivityCard> activityCards(Container container)
     {
-        List<ActivityCard> cards = new ArrayList<>();
+        return components(container, ActivityCard.class);
+    }
+
+    private static <T> List<T> components(Container container, Class<T> type)
+    {
+        List<T> matches = new ArrayList<>();
         for (Component component : container.getComponents())
         {
-            if (component instanceof ActivityCard)
+            if (type.isInstance(component))
             {
-                cards.add((ActivityCard) component);
+                matches.add(type.cast(component));
             }
             else if (component instanceof Container)
             {
-                cards.addAll(activityCards((Container) component));
+                matches.addAll(components((Container) component, type));
             }
         }
-        return cards;
+        return matches;
+    }
+
+    private static BingoManifest withPlaytime(String... rows)
+    {
+        return BingoManifest.fromJson(ACTIVITY_MANIFEST.replace("\"items\":[]",
+            "\"items\":[],\"playtime\":{\"event_id\":\"20\",\"rsn\":\"Mr Dimples\","
+                + "\"players\":[" + String.join(",", rows) + "]}"));
+    }
+
+    @Test
+    public void playtimeExpandsInActiveTimeOrderAndClearsWhenUnavailable() throws Exception
+    {
+        String idle = "{\"rsn\":\"Idle player\",\"active_seconds\":10,\"idle_seconds\":400000,"
+            + "\"total_seconds\":400010}";
+        String active = "{\"rsn\":\"Mr Dimples\",\"active_seconds\":360061,\"idle_seconds\":62,"
+            + "\"total_seconds\":360123}";
+        BingoManifest shared = withPlaytime(idle, active, idle.replace("Idle player", "Alpha"),
+            idle.replace("Idle player", "Beta"), idle.replace("Idle player", "WWWWWWWWWWWW"));
+        SwingUtilities.invokeAndWait(() ->
+        {
+            BingoPanel panel = new BingoPanel(() -> {});
+            BingoPlaytimePanel section = components(panel, BingoPlaytimePanel.class).get(0);
+            assertFalse(section.isVisible());
+            panel.showManifest(shared);
+            assertTrue(section.isVisible());
+            JToggleButton toggle = components(section, JToggleButton.class).get(0);
+            assertTrue(toggle.getText().contains("Playtime (5)"));
+            assertFalse(labels(section).contains("Mr Dimples"));
+            toggle.doClick(0);
+            List<String> text = labels(section);
+            assertTrue(text.stream().anyMatch(value -> value.contains("Share bingo playtime")));
+            assertTrue(text.containsAll(List.of("Mr Dimples", "Play", "Idle", "Total",
+                "100:01:01", "00:01:02", "100:02:03", "Idle player", "WWWWWWWWWWWW")));
+            assertTrue(text.indexOf("Mr Dimples") < text.indexOf("Idle player"));
+            assertEquals(1, components(section, JScrollPane.class).size());
+            panel.showManifest(withPlaytime(), true);
+            assertTrue(labels(section).stream().anyMatch(value -> value.contains("Sharing is on.")));
+            assertTrue(labels(section).contains("No one has shared playtime yet."));
+            assertFalse(labels(section).contains("Mr Dimples"));
+            panel.showManifest(shared);
+            toggle.doClick(0);
+            assertFalse(labels(section).contains("Idle player"));
+            toggle.doClick(0);
+            panel.showManifestError("Unavailable", null);
+            assertFalse(section.isVisible());
+            assertFalse(labels(section).contains("Idle player"));
+            panel.showManifest(shared);
+            panel.showManifest(BingoManifest.fromJson(MANUAL_EVENT));
+            assertFalse(section.isVisible());
+            assertFalse(labels(section).contains("Mr Dimples"));
+        });
     }
 
     @Test

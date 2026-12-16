@@ -10,6 +10,8 @@ import com.clanhq.verifier.service.ApiDestinationService;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.util.ArrayDeque;
+import java.util.Deque;
 import java.util.concurrent.CompletableFuture;
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -29,6 +31,8 @@ public final class BingoApiClient
     private final OkHttpClient httpClient;
     private final ClanHQVerifierConfig config;
     private final ApiDestinationService destinationService;
+    private final Deque<Request> playtimeQueue = new ArrayDeque<>();
+    private Call playtimeCall;
 
     public BingoApiClient(OkHttpClient httpClient,
         ClanHQVerifierConfig config,
@@ -59,7 +63,7 @@ public final class BingoApiClient
             public void onFailure(Call call, IOException exception)
             {
                 future.complete(new BingoManifestResult(null,
-                    "ClanHQ could not be reached."));
+                    "ClanHQ could not be reached.", null, true));
             }
 
             @Override
@@ -78,7 +82,8 @@ public final class BingoApiClient
                             message = "Check this device's pairing in Overview. " + message;
                         }
                         future.complete(new BingoManifestResult(null, message,
-                            responseSiteUrl(body)));
+                            responseSiteUrl(body), response.code() >= 500
+                                || response.code() == 408 || response.code() == 429));
                         return;
                     }
                     future.complete(new BingoManifestResult(
@@ -343,6 +348,88 @@ public final class BingoApiClient
             }
         });
         return future;
+    }
+
+    public boolean isPlaytimeEnabled()
+    {
+        return config.bingoEnabled() && config.bingoPlaytimeEnabled();
+    }
+
+    // Preserve chronological order across logout, world hops and transient errors.
+    // Freeze the destination and credentials when each batch is created.
+    public synchronized void reportPlaytime(String eventId, String rsn, long start,
+        int activeSeconds, int idleSeconds)
+    {
+        String baseUrl = configuredBaseUrl();
+        if (baseUrl == null || !isPlaytimeEnabled())
+        {
+            cancelPlaytime();
+            return;
+        }
+        JsonObject body = new JsonObject();
+        body.addProperty("event_id", eventId);
+        body.addProperty("rsn", rsn);
+        body.addProperty("started_at", start);
+        body.addProperty("active_seconds", activeSeconds);
+        body.addProperty("idle_seconds", idleSeconds);
+        // Bound the in-memory backlog. ClanHQ accepts up to five minutes of late data.
+        while (playtimeQueue.size() >= 10) { playtimeQueue.removeFirst(); }
+        playtimeQueue.addLast(request(baseUrl + "/api/v1/bingo/playtime")
+            .post(RequestBody.create(JSON, body.toString())).build());
+        sendPlaytime(false);
+    }
+
+    public synchronized void cancelPlaytime()
+    {
+        playtimeQueue.clear();
+        if (playtimeCall != null)
+        {
+            playtimeCall.cancel();
+            playtimeCall = null;
+        }
+    }
+
+    private void sendPlaytime(boolean retry)
+    {
+        if (playtimeCall != null || playtimeQueue.isEmpty()) { return; }
+        if (!isPlaytimeEnabled())
+        {
+            cancelPlaytime();
+            return;
+        }
+        Request batch = playtimeQueue.getFirst();
+        playtimeCall = httpClient.newCall(batch);
+        playtimeCall.enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException error)
+            {
+                finishPlaytime(call, batch, true, retry);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                boolean rateLimited = response.code() == 429;
+                boolean temporary = response.code() >= 500 || response.code() == 408 || rateLimited;
+                response.close();
+                finishPlaytime(call, batch, temporary, retry || rateLimited);
+            }
+        });
+    }
+
+    private synchronized void finishPlaytime(Call call, Request batch, boolean temporary, boolean waitForNext)
+    {
+        if (call != playtimeCall) { return; }
+        playtimeCall = null;
+        if (temporary && playtimeQueue.peekFirst() == batch)
+        {
+            // After one retry wait until the next batch, without blocking game ticks.
+            if (!waitForNext) { sendPlaytime(true); }
+            return;
+        }
+        playtimeQueue.removeFirstOccurrence(batch);
+        sendPlaytime(false);
     }
 
     private Request.Builder request(String url)
