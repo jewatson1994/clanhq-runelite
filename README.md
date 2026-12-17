@@ -85,7 +85,8 @@ and screenshots are optional for playtime.
 The timer estimates activity on an eligible character while the event is
 active. It cannot tell whether you are working on a tile. Fishing without
 clicking may count as idle. A crash or lost connection may lose unsent time.
-See [Privacy](PRIVACY.md) for who can see your totals.
+Event managers can post your RSN and totals in a team table in Discord.
+See [Privacy](PRIVACY.md) for details.
 
 ## Trust boundary
 

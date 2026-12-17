@@ -64,8 +64,9 @@ ID, RSN, batch start time and counts of active and idle seconds to your
 paired ClanHQ server. It uses the existing installation credential. ClanHQ
 stores totals per event and character with the linked Discord user ID and
 the last batch end time to prevent double counting. Participants can view
-RSNs and totals during the event. Event managers can also retrieve them
-afterward. Playtime sharing does not send screenshots or item data.
+RSNs and totals during the event. Event managers can retrieve them during
+and after the event and post a team table visible to everyone who can read
+the Discord channel. Playtime sharing does not send screenshots or item data.
 
 The setting applies to future eligible events until switched off. Turning
 it off stops collection and discards pending time on this device. Previously

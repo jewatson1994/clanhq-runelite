@@ -25,10 +25,10 @@ final class BingoPlaytimePanel extends JPanel
     private static final Color ROW_COLOR = new Color(0x333439);
     private static final Color PLAY_COLOR = new Color(0x7CD9A4);
     private static final Font CLOCK_FONT = new Font(Font.SANS_SERIF, Font.PLAIN, 11);
-    private static final String HELP = "Enable “Share bingo playtime” in settings to share "
-        + "with bingo participants and event managers. Idle time is estimated after 60s without input.";
-    private static final String SHARING = "Sharing is on. Participants and event managers can see your time. "
-        + "Idle starts after 60s without input.";
+    private static final String VISIBILITY = "Participants can see your time. Event managers can post "
+        + "totals in Discord. Idle starts after 60s without input.";
+    private static final String HELP = "Enable “Share bingo playtime” in settings to share. " + VISIBILITY;
+    private static final String SHARING = "Sharing is on. " + VISIBILITY;
 
     private final JToggleButton toggle = new JToggleButton();
     private final JPanel details = new JPanel(new BorderLayout(0, GAP));

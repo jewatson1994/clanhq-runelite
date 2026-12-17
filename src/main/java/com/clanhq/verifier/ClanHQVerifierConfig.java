@@ -265,8 +265,8 @@ public interface ClanHQVerifierConfig extends Config
     @ConfigItem(
         keyName = "bingoPlaytimeEnabled",
         name = "Share bingo playtime",
-        description = "Share your RSN and timed play and idle totals with ClanHQ, bingo participants "
-            + "and event managers. Idle starts after 60 seconds without mouse or keyboard input.",
+        description = "Share your RSN and play and idle totals with ClanHQ and bingo participants. "
+            + "Event managers can post totals in Discord. Idle starts after 60s without input.",
         section = BINGO_SECTION,
         position = 7)
     default boolean bingoPlaytimeEnabled()

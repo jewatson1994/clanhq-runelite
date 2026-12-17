@@ -118,3 +118,6 @@ $env:JAVA_HOME = (Get-ChildItem .\localonly\temurin17 -Directory | Select-Object
 - Disable sharing. Confirm new time stops and earlier totals remain.
   End the test event and compare against the manager's private Discord
   `/event playtime` report.
+- As an event manager, run `/playtime` for the test event and team in a
+  test channel. Check that a second member can read the shared totals but
+  cannot run the command or see the manager's private details.
