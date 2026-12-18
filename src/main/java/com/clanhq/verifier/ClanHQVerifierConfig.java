@@ -199,7 +199,7 @@ public interface ClanHQVerifierConfig extends Config
     @ConfigItem(
         keyName = "bingoScreenshotsEnabled",
         name = "Screenshots",
-        description = "Attach a watermarked gameplay screenshot to Bingo drops",
+        description = "Attach the full game frame, including visible chat, with drop details below it",
         section = BINGO_SECTION,
         position = 1)
     default boolean bingoScreenshotsEnabled()
@@ -248,7 +248,7 @@ public interface ClanHQVerifierConfig extends Config
         position = 5)
     default Color bingoEventPasswordColor()
     {
-        return Color.GREEN;
+        return new Color(0xF5D493);
     }
 
     @ConfigItem(

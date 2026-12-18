@@ -11,6 +11,7 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.Arrays;
 import java.util.Deque;
 import java.util.concurrent.CompletableFuture;
 import okhttp3.Call;
@@ -28,6 +29,8 @@ public final class BingoApiClient
     private static final MediaType JSON =
         MediaType.parse("application/json; charset=utf-8");
     private static final MediaType JPEG = MediaType.parse("image/jpeg");
+    private static final MediaType PNG = MediaType.parse("image/png");
+    private static final byte[] PNG_SIGNATURE = {(byte) 0x89, 'P', 'N', 'G', '\r', '\n', 0x1a, '\n'};
     private final OkHttpClient httpClient;
     private final ClanHQVerifierConfig config;
     private final ApiDestinationService destinationService;
@@ -157,21 +160,8 @@ public final class BingoApiClient
                 "Configure the ClanHQ API URL and installation token first."));
             return future;
         }
-        RequestBody body = screenshot == null
-            ? RequestBody.create(JSON, payload(drop).toString())
-            : new MultipartBody.Builder()
-                .setType(MultipartBody.FORM)
-                .addFormDataPart(
-                    "payload",
-                    null,
-                    RequestBody.create(JSON, payload(drop).toString()))
-                .addFormDataPart(
-                    "screenshot",
-                    "bingo-drop.jpg",
-                    RequestBody.create(JPEG, screenshot))
-                .build();
         Request request = request(baseUrl + "/api/v1/bingo/drops")
-            .post(body)
+            .post(dropBody(drop, screenshot))
             .build();
         httpClient.newCall(request).enqueue(new Callback()
         {
@@ -447,6 +437,23 @@ public final class BingoApiClient
             ? "" : config.installationToken().trim();
         return baseUrl == null || token.isEmpty()
             ? null : baseUrl;
+    }
+
+    static RequestBody dropBody(BingoDrop drop, byte[] screenshot)
+    {
+        RequestBody payload = RequestBody.create(JSON, payload(drop).toString());
+        if (screenshot == null)
+        {
+            return payload;
+        }
+        boolean png = screenshot.length >= PNG_SIGNATURE.length
+            && Arrays.equals(screenshot, 0, PNG_SIGNATURE.length, PNG_SIGNATURE, 0, PNG_SIGNATURE.length);
+        return new MultipartBody.Builder()
+            .setType(MultipartBody.FORM)
+            .addFormDataPart("payload", null, payload)
+            .addFormDataPart("screenshot", png ? "bingo-drop.png" : "bingo-drop.jpg",
+                RequestBody.create(png ? PNG : JPEG, screenshot))
+            .build();
     }
 
     static JsonObject payload(BingoDrop drop)

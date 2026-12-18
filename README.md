@@ -62,11 +62,14 @@ For manual screenshots, open the plugin's **Bingo** settings and turn on
 challenge, the overlay shows your logged-in RuneScape name and the current UTC
 date and time down to the second. The name changes when you switch characters.
 
-Automatic gameplay screenshots are disabled by default. A player may opt in to capture
-RuneLite's next rendered frame for accepted Bingo drops. The image is resized
-and watermarked with the event name/code, RSN, drop, quantity, and UTC
-timestamp, then uploaded from memory without saving a local screenshot. Team
-events are routed by ClanHQ to the server-configured team channel.
+Automatic gameplay screenshots are disabled by default. If you turn on
+**Screenshots**, the plugin captures the next RuneLite game frame for a
+submitted Bingo drop. Anything visible in chat, including private messages,
+can appear in the upload. A banner below the frame shows the item and
+quantity, event name and code, RSN, team when available, and UTC timestamp.
+The plugin prefers a full-size PNG and can compress or scale large captures
+to fit the upload limit. Screenshots are sent from memory. ClanHQ routes
+team drops to the team's configured Discord channel.
 
 ### Bingo playtime
 

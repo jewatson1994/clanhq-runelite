@@ -1,30 +1,26 @@
 package com.clanhq.verifier.bingo;
 
+import com.clanhq.verifier.bingo.model.BingoCharacterCheckStatus;
 import com.clanhq.verifier.bingo.model.BingoManifest;
 import java.awt.Color;
+import java.awt.Dimension;
 import java.awt.Graphics2D;
-import java.awt.Point;
 import java.awt.image.BufferedImage;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
-import net.runelite.client.ui.overlay.components.LineComponent;
-import net.runelite.client.ui.overlay.components.PanelComponent;
 import org.junit.Test;
 
-import static org.junit.Assert.assertArrayEquals;
-import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.*;
 
 public final class BingoPasswordOverlayTest
 {
     private static final Instant START = Instant.parse("2026-12-05T00:00:00Z");
     private static final ZoneId PLAYER_ZONE = ZoneOffset.ofHours(-5);
-    private static final int WIDTH = 256;
-    private static final int HEIGHT = 240;
-    private final PanelComponent expectedPanel = new PanelComponent();
     private final AtomicReference<String> playerName = new AtomicReference<>("Player");
 
     @Test
@@ -34,17 +30,17 @@ public final class BingoPasswordOverlayTest
         BingoManifest manifest = new BingoManifest("winter", "Winter Bingo",
             START, START.plusSeconds(3600), List.of());
         BingoPasswordOverlay overlay = overlay(manifest, "winter-code", clockAt(now, PLAYER_ZONE));
-
-        assertScreenshot(overlay,
-            line("Winter Bingo", Color.WHITE), line("Starts in 1s", new Color(0xFFB347)),
-            line("RSN: Player", Color.LIGHT_GRAY), line("Team: No team yet", Color.LIGHT_GRAY),
-            line("winter-code", Color.WHITE), line("2026-12-04 23:59:59 UTC", Color.LIGHT_GRAY));
-
+        BufferedImage before = render(overlay);
+        now.set(START);
+        BufferedImage started = render(overlay);
+        assertEquals(before.getHeight() - 21, started.getHeight());
+        assertArrayEquals(pixels(started), pixels(render(overlay(manifest, "winter-code",
+            Clock.fixed(START, ZoneOffset.UTC)))));
         now.set(START.plusSeconds(2));
-        assertScreenshot(overlay,
-            line("Winter Bingo", Color.WHITE), line("RSN: Player", Color.LIGHT_GRAY),
-            line("Team: No team yet", Color.LIGHT_GRAY), line("winter-code", Color.WHITE),
-            line("2026-12-05 00:00:02 UTC", Color.LIGHT_GRAY));
+        BufferedImage advanced = render(overlay);
+        int aboveClock = (started.getHeight() - 33) * started.getWidth();
+        assertArrayEquals(Arrays.copyOf(pixels(started), aboveClock), Arrays.copyOf(pixels(advanced), aboveClock));
+        assertFalse(Arrays.equals(pixels(started), pixels(advanced)));
     }
 
     @Test
@@ -52,68 +48,78 @@ public final class BingoPasswordOverlayTest
     {
         BingoManifest event = BingoManifest.fromJson(BingoPanelTest.MANUAL_EVENT);
         BingoPasswordOverlay overlay = overlay(event, "", Clock.fixed(START, PLAYER_ZONE));
-        assertScreenshot(overlay, line("Climbing the Ladder", Color.WHITE),
-            line("RSN: Player", Color.LIGHT_GRAY), line("Team: Unknown", Color.LIGHT_GRAY),
-            line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
+        assertTrue(overlay.isMovable());
+        assertTrue(overlay.isResizable());
+        BufferedImage first = render(overlay);
+        assertEquals(264, first.getWidth());
+        assertEquals(133, first.getHeight());
+        assertTrue(containsColor(first, 0xF2D29B));
+        playerName.set("Second Iron");
+        assertFalse(Arrays.equals(pixels(first), pixels(render(overlay))));
+    }
+
+    @Test
+    public void configuredColorsAndLongCodesSurviveNarrowResizes()
+    {
+        BingoManifest event = new BingoManifest("winter", "Winter Bingo", START, START.plusSeconds(3600),
+            List.of(), BingoCharacterCheckStatus.empty(), "ClanHQ", null, true,
+            "A very long team name that needs multiple lines", "event-password", "organizer-code");
+        BingoPasswordOverlay panel = overlay(event, "local", Clock.fixed(START, PLAYER_ZONE));
+        panel.setPreferredSize(new Dimension(236, 80));
+        BufferedImage small = render(panel);
+        assertEquals(236, small.getWidth());
+        assertTrue(containsColor(small, Color.RED.getRGB()));
+        assertTrue(containsColor(small, Color.CYAN.getRGB()));
+        assertTrue(containsColor(small, 0xC3D6CD));
+        panel.setPreferredSize(new Dimension(510, 80));
+        BufferedImage wide = render(panel);
+        assertTrue(wide.getHeight() < small.getHeight());
+        assertTrue(containsColor(wide, Color.RED.getRGB()));
+        assertTrue(containsColor(wide, Color.CYAN.getRGB()));
     }
 
     @Test
     public void standaloneChallengeScreenshotsFollowTheLoggedInCharacter()
     {
         BingoPasswordOverlay overlay = overlay(null, "  solo-code  ", Clock.fixed(START, PLAYER_ZONE));
-
-        assertScreenshot(overlay, line("RSN: Player", Color.LIGHT_GRAY), line("solo-code", Color.WHITE),
-            line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
-
+        BufferedImage first = render(overlay);
         playerName.set(null);
-        assertScreenshot(overlay, line("solo-code", Color.WHITE),
-            line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
-
+        BufferedImage noPlayer = render(overlay);
+        assertEquals(first.getHeight() - 21, noPlayer.getHeight());
+        assertTrue(containsColor(noPlayer, Color.CYAN.getRGB()));
         playerName.set("Second Iron");
-        assertScreenshot(overlay, line("RSN: Second Iron", Color.LIGHT_GRAY), line("solo-code", Color.WHITE),
-            line("2026-12-05 00:00:00 UTC", Color.LIGHT_GRAY));
+        assertFalse(Arrays.equals(pixels(first), pixels(render(overlay))));
     }
 
     @Test
     public void missingEventAndBlankChallengeLeaveOverlayHidden()
     {
-        BingoPasswordOverlay overlay = overlay(null, "  ", Clock.fixed(START, PLAYER_ZONE));
-
-        assertScreenshot(overlay);
+        assertNull(render(overlay(null, "  ", Clock.fixed(START, PLAYER_ZONE))));
     }
 
     private BingoPasswordOverlay overlay(BingoManifest manifest, String challenge, Clock clock)
     {
         return new BingoPasswordOverlay(() -> manifest, playerName::get,
-            () -> challenge, () -> Color.WHITE, () -> Color.WHITE, clock);
+            () -> challenge, () -> Color.RED, () -> Color.CYAN, clock);
     }
 
-    private static LineComponent line(String text, Color color)
+    private static BufferedImage render(BingoPasswordOverlay overlay)
     {
-        return LineComponent.builder().left(text).leftColor(color).build();
+        BufferedImage frame = new BufferedImage(640, 480, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = frame.createGraphics();
+        Dimension size = overlay.render(graphics);
+        graphics.dispose();
+        return size == null ? null : frame.getSubimage(0, 0, size.width, size.height);
     }
 
-    private void assertScreenshot(BingoPasswordOverlay overlay, LineComponent... lines)
+    private static int[] pixels(BufferedImage image)
     {
-        // RuneLite sizes the panel background using the previous frame's measurements.
-        expectedPanel.setGap(new Point(0, 2));
-        expectedPanel.getChildren().clear();
-        expectedPanel.getChildren().addAll(List.of(lines));
-        BufferedImage expected = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
-        BufferedImage actual = new BufferedImage(WIDTH, HEIGHT, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D expectedGraphics = expected.createGraphics();
-        Graphics2D actualGraphics = actual.createGraphics();
-        try
-        {
-            assertEquals(expectedPanel.render(expectedGraphics), overlay.render(actualGraphics));
-            assertArrayEquals(expected.getRGB(0, 0, WIDTH, HEIGHT, null, 0, WIDTH),
-                actual.getRGB(0, 0, WIDTH, HEIGHT, null, 0, WIDTH));
-        }
-        finally
-        {
-            expectedGraphics.dispose();
-            actualGraphics.dispose();
-        }
+        return image.getRGB(0, 0, image.getWidth(), image.getHeight(), null, 0, image.getWidth());
+    }
+
+    private static boolean containsColor(BufferedImage image, int rgb)
+    {
+        return Arrays.stream(pixels(image)).anyMatch(pixel -> pixel == (rgb | 0xFF000000));
     }
 
     private static Clock clockAt(AtomicReference<Instant> now, ZoneId zone)

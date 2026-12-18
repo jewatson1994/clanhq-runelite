@@ -87,11 +87,14 @@ $env:JAVA_HOME = (Get-ChildItem .\localonly\temurin17 -Directory | Select-Object
   count, and active drop tracking.
 - Confirm eligible Loot Tracker drops route to the team's configured Discord
   channel and non-board items are ignored.
-- With screenshots enabled, verify the image watermark contains event, RSN,
-  drop, quantity, and UTC timestamp without writing an image to disk.
+- With screenshots enabled, submit a test drop in fixed and resizable mode.
+  Check that the complete game frame, including the last line of chat, is
+  visible above the banner. Verify the item, quantity, event name and code,
+  RSN, team (when present), and UTC time. Check that no image is saved to disk.
 - Turn on **Display Overlay** and take a manual screenshot during a bingo or
-  a local password challenge. Check the logged-in RSN and UTC timestamp, then
-  switch characters and confirm the next screenshot shows the new RSN.
+  a local password challenge. Verify that long names and passwords wrap,
+  custom password colors apply, and the UTC clock advances. Switch characters
+  and confirm the next screenshot shows the new RSN.
 - On a fresh profile, confirm Bingo screenshots are disabled by default.
 - Click Bingo Character Submit and confirm the panel changes from
   `Not submitted` to `Baseline captured` and exactly one baseline embed is

@@ -43,9 +43,13 @@ server-side token before RuneLite removes the local pairing. ClanHQ also
 automatically revokes all installations after the linked Discord identity no
 longer owns an active clan member.
 
-Bingo screenshots are disabled by default. When a player enables them, an
-accepted board drop may include a watermarked gameplay screenshot captured in
-memory and sent to ClanHQ. The plugin does not save that screenshot to disk.
+Bingo screenshots are off by default. If you enable them, the plugin can
+send the full game frame to ClanHQ with your drop. The image includes any
+visible chat, including private messages, and can appear in the configured
+Discord channel. A banner below the frame identifies the event, drop, RSN,
+team when available, and UTC time. The plugin creates the image in memory
+and does not save it to disk. Turning on the live overlay alone does not
+enable screenshot uploads.
 
 Bingo Activity requests recent drops for the active event from the paired
 ClanHQ server. Other eligible viewers can see the submitted item, RSN, team,

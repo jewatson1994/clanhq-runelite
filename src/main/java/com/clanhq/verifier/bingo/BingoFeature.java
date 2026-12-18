@@ -440,21 +440,17 @@ public final class BingoFeature implements ClanHQFeature
 
             boolean manual = submitModeSupplier.get()
                 == ClanHQVerifierConfig.BingoSubmitMode.MANUAL_CONFIRM;
-            Runnable onSend = manual ? () -> submitDrop(bingoDrop, active) : null;
-            SwingUtilities.invokeLater(() ->
-            {
-                AsyncBufferedImage icon = itemManager == null
-                    ? null : itemManager.getImage(item.getItemId());
-                panel.addUserDrop(bingoDrop, icon, onSend);
-            });
+            AsyncBufferedImage icon = itemManager == null ? null : itemManager.getImage(item.getItemId());
+            Runnable onSend = manual ? () -> submitDrop(bingoDrop, active, icon) : null;
+            SwingUtilities.invokeLater(() -> panel.addUserDrop(bingoDrop, icon, onSend));
             if (!manual)
             {
-                submitDrop(bingoDrop, active);
+                submitDrop(bingoDrop, active, icon);
             }
         }
     }
 
-    private void submitDrop(BingoDrop bingoDrop, BingoManifest active)
+    private void submitDrop(BingoDrop bingoDrop, BingoManifest active, AsyncBufferedImage icon)
     {
         String unavailable = "Tracking is no longer active for this Bingo event.";
         if (!canSubmitForEvent(bingoDrop.getEventId()))
@@ -465,7 +461,7 @@ public final class BingoFeature implements ClanHQFeature
         }
         CompletableFuture<byte[]> screenshot =
             screenshotsEnabled.getAsBoolean()
-                ? screenshotService.capture(bingoDrop, active.getName())
+                ? screenshotService.capture(bingoDrop, active.getName(), active.getTeamName(), icon)
                     .handle((bytes, error) -> error == null ? bytes : null)
                 : CompletableFuture.completedFuture(null);
         screenshot.thenCompose(bytes -> canSubmitForEvent(bingoDrop.getEventId())

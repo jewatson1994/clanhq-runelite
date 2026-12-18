@@ -1,21 +1,26 @@
 package com.clanhq.verifier.bingo;
 
 import com.clanhq.verifier.bingo.model.BingoManifest;
+import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
+import java.awt.Font;
+import java.awt.GradientPaint;
 import java.awt.Graphics2D;
-import java.awt.Point;
+import java.awt.Polygon;
+import java.awt.image.BufferedImage;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
+import java.util.List;
 import java.util.Locale;
 import java.util.function.Supplier;
-import net.runelite.client.ui.overlay.OverlayPanel;
+import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayPosition;
-import net.runelite.client.ui.overlay.components.LineComponent;
-import net.runelite.client.ui.overlay.components.PanelComponent;
+
+import static com.clanhq.verifier.bingo.BingoStyle.*;
 
 /**
  * Shows the active/scheduled ClanHQ Bingo event in the game overlay:
@@ -28,13 +33,14 @@ import net.runelite.client.ui.overlay.components.PanelComponent;
  * That Challenge Password field is the only thing left for a player to
  * configure here.
  */
-public final class BingoPasswordOverlay extends OverlayPanel
+public final class BingoPasswordOverlay extends Overlay
 {
-    private static final Color NAME_COLOR = Color.WHITE;
-    private static final Color COUNTDOWN_COLOR = new Color(0xFFB347);
-    private static final Color IDENTITY_COLOR = Color.LIGHT_GRAY;
+    private static final int DEFAULT_WIDTH = 264;
+    private static final Font HEADING = TITLE.deriveFont(17f);
+    private static final Font PLAYER = BOLD.deriveFont(18f);
+    private static final Font STAMP = MONO.deriveFont(14f);
     private static final DateTimeFormatter TIMESTAMP_FORMAT =
-        DateTimeFormatter.ofPattern("uuuu-MM-dd HH:mm:ss 'UTC'", Locale.ROOT)
+        DateTimeFormatter.ofPattern("uuuu-MM-dd  HH:mm:ss 'UTC'", Locale.ROOT)
             .withZone(ZoneOffset.UTC);
 
     private final Clock clock;
@@ -43,6 +49,9 @@ public final class BingoPasswordOverlay extends OverlayPanel
     private final Supplier<String> localChallengePasswordSupplier;
     private final Supplier<Color> eventPasswordColorSupplier;
     private final Supplier<Color> challengePasswordColorSupplier;
+
+    private List<?> lastFrame;
+    private BufferedImage card;
 
     public BingoPasswordOverlay(
         Supplier<BingoManifest> manifestSupplier,
@@ -77,90 +86,163 @@ public final class BingoPasswordOverlay extends OverlayPanel
     @Override
     public Dimension render(Graphics2D graphics)
     {
-        BingoManifest manifest = manifestSupplier.get();
-        PanelComponent panel = getPanelComponent();
-        panel.setGap(new Point(0, 2));
+        BingoManifest event = manifestSupplier.get();
+        String challenge = BingoPasswordResolver.resolve(localChallengePasswordSupplier.get(),
+            event == null ? null : event.getChallengePassword());
+        if (event == null && challenge.isEmpty())
+        {
+            lastFrame = null;
+            card = null;
+            return null;
+        }
+
         Instant now = clock.instant();
-
-        if (manifest == null)
+        String name = rsnSupplier.get();
+        String rsn = name == null ? "" : name.trim();
+        Dimension size = getPreferredSize();
+        int width = size == null || size.width <= 0 ? DEFAULT_WIDTH : Math.max(236, Math.min(600, size.width));
+        Color eventColor = eventPasswordColorSupplier.get();
+        Color challengeColor = challengePasswordColorSupplier.get();
+        // Only repaint once a second unless the player, event or settings change.
+        List<?> key = java.util.Arrays.asList(now.getEpochSecond(), event, rsn, challenge,
+            eventColor, challengeColor, width);
+        if (!key.equals(lastFrame))
         {
-            // Clans can also run a local challenge without a tracked event.
-            String localChallengePassword = localChallengePasswordSupplier.get();
-            if (localChallengePassword == null || localChallengePassword.trim().isEmpty())
+            String countdown = event != null && now.isBefore(event.getStartsAt())
+                ? "Starts in " + BingoCountdownFormatter.format(Duration.between(now, event.getStartsAt())) : "";
+            String team = "";
+            if (event != null)
             {
-                return null;
+                team = event.getTeamName() != null ? event.getTeamName()
+                    : (event.hasParticipation() ? "No team yet" : "Unknown");
             }
-            addPlayerName(panel);
-            panel.getChildren().add(LineComponent.builder()
-                .left(localChallengePassword.trim())
-                .leftColor(challengePasswordColorSupplier.get())
-                .build());
+            String password = event == null || event.getEventPassword() == null ? "" : event.getEventPassword();
+            card = draw(width, event == null ? "Bingo challenge" : event.getName(), countdown,
+                rsn, team, password, eventColor, challenge, challengeColor, TIMESTAMP_FORMAT.format(now));
+            lastFrame = key;
         }
-        else
-        {
-            addEventLines(panel, manifest, now);
-        }
-
-        panel.getChildren().add(LineComponent.builder()
-            .left(TIMESTAMP_FORMAT.format(now))
-            .leftColor(IDENTITY_COLOR)
-            .build());
-        return super.render(graphics);
+        graphics.drawImage(card, 0, 0, null);
+        return new Dimension(card.getWidth(), card.getHeight());
     }
 
-    private void addEventLines(PanelComponent panel, BingoManifest manifest, Instant now)
+    private static BufferedImage draw(int width, String title, String countdown,
+        String rsn, String team, String password, Color eventColor, String challenge,
+        Color challengeColor, String timestamp)
     {
-        String eventPassword = manifest.getEventPassword();
-        String challengePassword = BingoPasswordResolver.resolve(
-            localChallengePasswordSupplier.get(), manifest.getChallengePassword());
-        String teamName = manifest.getTeamName();
-        boolean scheduled = now.isBefore(manifest.getStartsAt());
+        // Measure using the same font context as the off-screen card (independent of client scaling).
+        Graphics2D measure = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
+        configure(measure);
+        List<String> heading = wrap(measure, HEADING, title, width - 62);
+        List<String> teams = wrap(measure, MEDIUM, team, width - 54);
+        List<String> codes = wrap(measure, CODE, password, width - 54);
+        List<String> challenges = wrap(measure, CODE, challenge, width - 54);
+        int keyX = Math.max(width / 2 + 15, 17 + measure.getFontMetrics(PLAYER).stringWidth(rsn) + 21);
+        boolean inline = !rsn.isEmpty() && codes.size() == 1
+            && keyX + 13 + measure.getFontMetrics(CODE).stringWidth(password) <= width - 12;
+        Font stamp = measure.getFontMetrics(STAMP).stringWidth(timestamp) > width - 50
+            ? MONO.deriveFont(12f) : STAMP;
+        measure.dispose();
 
-        panel.getChildren().add(LineComponent.builder()
-            .left(manifest.getName())
-            .leftColor(NAME_COLOR)
-            .build());
-
-        if (scheduled)
+        int divider = 44 + Math.max(0, heading.size() - 1) * 22;
+        int height = divider + 47 + (countdown.isEmpty() ? 0 : 21) + (rsn.isEmpty() ? 0 : 21)
+            + (teams.size() + challenges.size() + (inline ? 0 : codes.size())) * 21;
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        configure(g);
+        frame(g, width, height);
+        crest(g, 13, 10, 28);
+        int y = 30;
+        for (String line : heading)
         {
-            panel.getChildren().add(LineComponent.builder()
-                .left("Starts in " + BingoCountdownFormatter.format(
-                    Duration.between(now, manifest.getStartsAt())))
-                .leftColor(COUNTDOWN_COLOR)
-                .build());
+            text(g, HEADING, line, 48, y, 0xF2D29B);
+            y += 22;
         }
-
-        addPlayerName(panel);
-        String missingTeam = manifest.hasParticipation() ? "No team yet" : "Unknown";
-        panel.getChildren().add(LineComponent.builder()
-            .left("Team: " + (teamName == null ? missingTeam : teamName))
-            .leftColor(IDENTITY_COLOR)
-            .build());
-        if (eventPassword != null && !eventPassword.trim().isEmpty())
+        g.setColor(new Color(0x617365));
+        g.drawLine(15, divider, width - 16, divider);
+        diamond(g, width / 2, divider, 3, 0xD0AC68);
+        y = divider + 25;
+        if (!countdown.isEmpty())
         {
-            panel.getChildren().add(LineComponent.builder()
-                .left(eventPassword.trim())
-                .leftColor(eventPasswordColorSupplier.get())
-                .build());
+            text(g, BOLD, countdown, 17, y, 0xFFB347);
+            y += 21;
         }
-        if (!challengePassword.isEmpty())
+        if (!rsn.isEmpty())
         {
-            panel.getChildren().add(LineComponent.builder()
-                .left(challengePassword)
-                .leftColor(challengePasswordColorSupplier.get())
-                .build());
+            text(g, PLAYER, rsn, 17, y, 0xFFF7E5);
+            if (inline)
+            {
+                drawCode(g, keyX, y, password, eventColor);
+            }
+            y += 21;
+        }
+        if (!teams.isEmpty())
+        {
+            g.setColor(new Color(0x98D1A6));
+            g.fillPolygon(new int[]{18, 29, 29, 24, 18},
+                new int[]{y - 12, y - 12, y + 2, y - 1, y + 2}, 5);
+            for (String line : teams)
+            {
+                text(g, MEDIUM, line, 38, y, 0xCCE6CE);
+                y += 21;
+            }
+        }
+        if (!inline)
+        {
+            for (String code : codes)
+            {
+                drawCode(g, 24, y, code, eventColor);
+                y += 21;
+            }
+        }
+        for (String code : challenges)
+        {
+            drawCode(g, 24, y, code, challengeColor);
+            y += 21;
+        }
+        BingoStyle.clock(g, 23, y - 2, 0x93B4A6);
+        text(g, stamp, timestamp, 38, y + 3, 0xC3D6CD);
+        g.dispose();
+        return image;
+    }
+
+    private static void drawCode(Graphics2D g, int x, int y, String code, Color color)
+    {
+        Graphics2D key = (Graphics2D) g.create();
+        key.translate(x, y - 6);
+        key.rotate(-Math.PI / 4);
+        key.setColor(new Color(0xEAC378));
+        key.setStroke(new BasicStroke(2));
+        key.drawOval(-8, -3, 6, 6);
+        key.drawLine(-2, 0, 7, 0);
+        key.drawLine(7, 0, 7, 3);
+        key.drawLine(3, 0, 3, 2);
+        key.dispose();
+        g.setFont(CODE);
+        g.setColor(color);
+        g.drawString(code, x + 13, y - 1);
+    }
+
+    private static void frame(Graphics2D g, int width, int height)
+    {
+        Polygon outer = outline(width - 1, height - 1, 8);
+        g.setPaint(new GradientPaint(0, 0, new Color(0x254139), width, height, new Color(0x0C1D19)));
+        g.fill(outer);
+        g.setColor(new Color(0xBDA572));
+        g.draw(outer);
+        g.setColor(new Color(0x486454));
+        g.translate(3, 3);
+        g.draw(outline(width - 7, height - 7, 6));
+        g.translate(-3, -3);
+        for (int x : new int[]{9, width - 10})
+        {
+            diamond(g, x, 9, 2, 0xD3B97E);
+            diamond(g, x, height - 10, 2, 0xD3B97E);
         }
     }
 
-    private void addPlayerName(PanelComponent panel)
+    private static Polygon outline(int w, int h, int k)
     {
-        String rsn = rsnSupplier.get();
-        if (rsn != null && !rsn.trim().isEmpty())
-        {
-            panel.getChildren().add(LineComponent.builder()
-                .left("RSN: " + rsn.trim())
-                .leftColor(IDENTITY_COLOR)
-                .build());
-        }
+        return new Polygon(new int[]{0, k, w - k, w, w, w - k, k, 0},
+            new int[]{k, 0, 0, k, h - k, h, h, h - k}, 8);
     }
 }
