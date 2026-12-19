@@ -61,6 +61,9 @@ For manual screenshots, open the plugin's **Bingo** settings and turn on
 **Enabled** and **Display Overlay**. During a bingo or a local password
 challenge, the overlay shows your logged-in RuneScape name and the current UTC
 date and time down to the second. The name changes when you switch characters.
+Use **Overlay Opacity** to fade the panel background and border from 100%
+(solid, the default) to 0% (clear). Text and icons stay visible. The setting
+does not change the banner below automatic drop screenshots.
 
 Automatic gameplay screenshots are disabled by default. If you turn on
 **Screenshots**, the plugin captures the next RuneLite game frame for a

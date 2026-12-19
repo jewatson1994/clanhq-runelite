@@ -1,6 +1,7 @@
 package com.clanhq.verifier.bingo;
 
 import com.clanhq.verifier.bingo.model.BingoManifest;
+import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -16,6 +17,7 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
+import java.util.function.IntSupplier;
 import java.util.function.Supplier;
 import net.runelite.client.ui.overlay.Overlay;
 import net.runelite.client.ui.overlay.OverlayPosition;
@@ -49,6 +51,7 @@ public final class BingoPasswordOverlay extends Overlay
     private final Supplier<String> localChallengePasswordSupplier;
     private final Supplier<Color> eventPasswordColorSupplier;
     private final Supplier<Color> challengePasswordColorSupplier;
+    private final IntSupplier opacitySupplier;
 
     private List<?> lastFrame;
     private BufferedImage card;
@@ -58,10 +61,11 @@ public final class BingoPasswordOverlay extends Overlay
         Supplier<String> rsnSupplier,
         Supplier<String> localChallengePasswordSupplier,
         Supplier<Color> eventPasswordColorSupplier,
-        Supplier<Color> challengePasswordColorSupplier)
+        Supplier<Color> challengePasswordColorSupplier,
+        IntSupplier opacitySupplier)
     {
         this(manifestSupplier, rsnSupplier, localChallengePasswordSupplier,
-            eventPasswordColorSupplier, challengePasswordColorSupplier, Clock.systemUTC());
+            eventPasswordColorSupplier, challengePasswordColorSupplier, opacitySupplier, Clock.systemUTC());
     }
 
     BingoPasswordOverlay(
@@ -70,6 +74,7 @@ public final class BingoPasswordOverlay extends Overlay
         Supplier<String> localChallengePasswordSupplier,
         Supplier<Color> eventPasswordColorSupplier,
         Supplier<Color> challengePasswordColorSupplier,
+        IntSupplier opacitySupplier,
         Clock clock)
     {
         this.clock = clock;
@@ -78,6 +83,7 @@ public final class BingoPasswordOverlay extends Overlay
         this.localChallengePasswordSupplier = localChallengePasswordSupplier;
         this.eventPasswordColorSupplier = eventPasswordColorSupplier;
         this.challengePasswordColorSupplier = challengePasswordColorSupplier;
+        this.opacitySupplier = opacitySupplier;
         setPosition(OverlayPosition.TOP_LEFT);
         setMovable(true);
         setResizable(true);
@@ -103,9 +109,10 @@ public final class BingoPasswordOverlay extends Overlay
         int width = size == null || size.width <= 0 ? DEFAULT_WIDTH : Math.max(236, Math.min(600, size.width));
         Color eventColor = eventPasswordColorSupplier.get();
         Color challengeColor = challengePasswordColorSupplier.get();
+        int opacity = Math.max(0, Math.min(100, opacitySupplier.getAsInt()));
         // Only repaint once a second unless the player, event or settings change.
         List<?> key = java.util.Arrays.asList(now.getEpochSecond(), event, rsn, challenge,
-            eventColor, challengeColor, width);
+            eventColor, challengeColor, width, opacity);
         if (!key.equals(lastFrame))
         {
             String countdown = event != null && now.isBefore(event.getStartsAt())
@@ -118,7 +125,7 @@ public final class BingoPasswordOverlay extends Overlay
             }
             String password = event == null || event.getEventPassword() == null ? "" : event.getEventPassword();
             card = draw(width, event == null ? "Bingo challenge" : event.getName(), countdown,
-                rsn, team, password, eventColor, challenge, challengeColor, TIMESTAMP_FORMAT.format(now));
+                rsn, team, password, eventColor, challenge, challengeColor, TIMESTAMP_FORMAT.format(now), opacity);
             lastFrame = key;
         }
         graphics.drawImage(card, 0, 0, null);
@@ -127,7 +134,7 @@ public final class BingoPasswordOverlay extends Overlay
 
     private static BufferedImage draw(int width, String title, String countdown,
         String rsn, String team, String password, Color eventColor, String challenge,
-        Color challengeColor, String timestamp)
+        Color challengeColor, String timestamp, int opacity)
     {
         // Measure using the same font context as the off-screen card (independent of client scaling).
         Graphics2D measure = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
@@ -149,29 +156,27 @@ public final class BingoPasswordOverlay extends Overlay
         BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
         configure(g);
-        frame(g, width, height);
+        frame(g, width, height, divider, opacity);
+        Color shadow = new Color(0, 0, 0, Math.min(220, (100 - opacity) * 4));
         crest(g, 13, 10, 28);
         int y = 30;
         for (String line : heading)
         {
-            text(g, HEADING, line, 48, y, 0xF2D29B);
+            label(g, HEADING, line, 48, y, new Color(0xF2D29B), shadow);
             y += 22;
         }
-        g.setColor(new Color(0x617365));
-        g.drawLine(15, divider, width - 16, divider);
-        diamond(g, width / 2, divider, 3, 0xD0AC68);
         y = divider + 25;
         if (!countdown.isEmpty())
         {
-            text(g, BOLD, countdown, 17, y, 0xFFB347);
+            label(g, BOLD, countdown, 17, y, new Color(0xFFB347), shadow);
             y += 21;
         }
         if (!rsn.isEmpty())
         {
-            text(g, PLAYER, rsn, 17, y, 0xFFF7E5);
+            label(g, PLAYER, rsn, 17, y, new Color(0xFFF7E5), shadow);
             if (inline)
             {
-                drawCode(g, keyX, y, password, eventColor);
+                drawCode(g, keyX, y, password, eventColor, shadow);
             }
             y += 21;
         }
@@ -182,7 +187,7 @@ public final class BingoPasswordOverlay extends Overlay
                 new int[]{y - 12, y - 12, y + 2, y - 1, y + 2}, 5);
             for (String line : teams)
             {
-                text(g, MEDIUM, line, 38, y, 0xCCE6CE);
+                label(g, MEDIUM, line, 38, y, new Color(0xCCE6CE), shadow);
                 y += 21;
             }
         }
@@ -190,22 +195,34 @@ public final class BingoPasswordOverlay extends Overlay
         {
             for (String code : codes)
             {
-                drawCode(g, 24, y, code, eventColor);
+                drawCode(g, 24, y, code, eventColor, shadow);
                 y += 21;
             }
         }
         for (String code : challenges)
         {
-            drawCode(g, 24, y, code, challengeColor);
+            drawCode(g, 24, y, code, challengeColor, shadow);
             y += 21;
         }
         BingoStyle.clock(g, 23, y - 2, 0x93B4A6);
-        text(g, stamp, timestamp, 38, y + 3, 0xC3D6CD);
+        label(g, stamp, timestamp, 38, y + 3, new Color(0xC3D6CD), shadow);
         g.dispose();
         return image;
     }
 
-    private static void drawCode(Graphics2D g, int x, int y, String code, Color color)
+    private static void label(Graphics2D g, Font font, String value, int x, int y, Color color, Color shadow)
+    {
+        g.setFont(font);
+        if (shadow.getAlpha() > 0)
+        {
+            g.setColor(shadow);
+            g.drawString(value, x + 1, y + 1);
+        }
+        g.setColor(color);
+        g.drawString(value, x, y);
+    }
+
+    private static void drawCode(Graphics2D g, int x, int y, String code, Color color, Color shadow)
     {
         Graphics2D key = (Graphics2D) g.create();
         key.translate(x, y - 6);
@@ -217,12 +234,10 @@ public final class BingoPasswordOverlay extends Overlay
         key.drawLine(7, 0, 7, 3);
         key.drawLine(3, 0, 3, 2);
         key.dispose();
-        g.setFont(CODE);
-        g.setColor(color);
-        g.drawString(code, x + 13, y - 1);
+        label(g, CODE, code, x + 13, y - 1, color, shadow);
     }
 
-    private static void frame(Graphics2D g, int width, int height)
+    private static void frame(Graphics2D g, int width, int height, int divider, int opacity)
     {
         Polygon outer = outline(width - 1, height - 1, 8);
         g.setPaint(new GradientPaint(0, 0, new Color(0x254139), width, height, new Color(0x0C1D19)));
@@ -237,6 +252,17 @@ public final class BingoPasswordOverlay extends Overlay
         {
             diamond(g, x, 9, 2, 0xD3B97E);
             diamond(g, x, height - 10, 2, 0xD3B97E);
+        }
+        g.setColor(new Color(0x617365));
+        g.drawLine(15, divider, width - 16, divider);
+        diamond(g, width / 2, divider, 3, 0xD0AC68);
+
+        // Fade the completed frame once, including overlapping border strokes.
+        if (opacity < 100)
+        {
+            g.setComposite(AlphaComposite.DstIn.derive(opacity / 100f));
+            g.fillRect(0, 0, width, height);
+            g.setComposite(AlphaComposite.SrcOver);
         }
     }
 

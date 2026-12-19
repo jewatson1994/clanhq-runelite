@@ -12,6 +12,7 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 
@@ -92,6 +93,31 @@ public final class BingoPasswordOverlayTest
     }
 
     @Test
+    public void backgroundOpacityChangesWithinTheSameSecondAndPreservesForeground()
+    {
+        AtomicInteger opacity = new AtomicInteger(100);
+        BingoPasswordOverlay panel = new BingoPasswordOverlay(() -> null, playerName::get,
+            () -> "local", () -> Color.RED, () -> Color.CYAN, opacity::get, Clock.fixed(START, PLAYER_ZONE));
+        BufferedImage opaque = render(panel);
+        assertEquals(255, opaque.getRGB(10, 55) >>> 24);
+        opacity.set(50);
+        BufferedImage half = render(panel);
+        assertEquals(128, half.getRGB(10, 55) >>> 24);
+        assertEquals(128, half.getRGB(102, 44) >>> 24);
+        opacity.set(0);
+        BufferedImage clear = render(panel);
+        assertEquals(0, clear.getRGB(10, 55) >>> 24);
+        assertEquals(0, clear.getRGB(102, 44) >>> 24);
+        assertTrue(containsColor(clear, 0xF2D29B));
+        assertTrue(containsColor(clear, Color.CYAN.getRGB()));
+        assertTrue(containsColor(clear, 0xC3D6CD));
+        opacity.set(-5);
+        assertArrayEquals(pixels(clear), pixels(render(panel)));
+        opacity.set(150);
+        assertArrayEquals(pixels(opaque), pixels(render(panel)));
+    }
+
+    @Test
     public void missingEventAndBlankChallengeLeaveOverlayHidden()
     {
         assertNull(render(overlay(null, "  ", Clock.fixed(START, PLAYER_ZONE))));
@@ -100,7 +126,7 @@ public final class BingoPasswordOverlayTest
     private BingoPasswordOverlay overlay(BingoManifest manifest, String challenge, Clock clock)
     {
         return new BingoPasswordOverlay(() -> manifest, playerName::get,
-            () -> challenge, () -> Color.RED, () -> Color.CYAN, clock);
+            () -> challenge, () -> Color.RED, () -> Color.CYAN, () -> 100, clock);
     }
 
     private static BufferedImage render(BingoPasswordOverlay overlay)

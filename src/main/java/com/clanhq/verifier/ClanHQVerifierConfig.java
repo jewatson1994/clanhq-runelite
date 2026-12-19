@@ -6,6 +6,7 @@ import net.runelite.client.config.ConfigGroup;
 import net.runelite.client.config.ConfigItem;
 import net.runelite.client.config.ConfigSection;
 import net.runelite.client.config.Range;
+import net.runelite.client.config.Units;
 
 @ConfigGroup(ClanHQVerifierConfig.GROUP)
 public interface ClanHQVerifierConfig extends Config
@@ -229,12 +230,25 @@ public interface ClanHQVerifierConfig extends Config
         return false;
     }
 
+    @Range(min = 0, max = 100)
+    @Units(Units.PERCENT)
+    @ConfigItem(
+        keyName = "bingoOverlayOpacity",
+        name = "Overlay Opacity",
+        description = "Fade the Bingo background and border. Text, icons and the screenshot banner stay visible.",
+        section = BINGO_SECTION,
+        position = 4)
+    default int bingoOverlayOpacity()
+    {
+        return 100;
+    }
+
     @ConfigItem(
         keyName = "bingoChallengePassword",
         name = "Challenge Password",
         description = "Shown in the overlay unless your clan has set one for the active Bingo event",
         section = BINGO_SECTION,
-        position = 4)
+        position = 5)
     default String bingoChallengePassword()
     {
         return "";
@@ -245,7 +259,7 @@ public interface ClanHQVerifierConfig extends Config
         name = "Event Password Color",
         description = "Colors below must be different. The Event Password itself always comes from ClanHQ - there is nothing to type in",
         section = BINGO_SECTION,
-        position = 5)
+        position = 6)
     default Color bingoEventPasswordColor()
     {
         return new Color(0xF5D493);
@@ -256,7 +270,7 @@ public interface ClanHQVerifierConfig extends Config
         name = "Challenge Password Color",
         description = "Colors below must be different",
         section = BINGO_SECTION,
-        position = 6)
+        position = 7)
     default Color bingoChallengePasswordColor()
     {
         return Color.WHITE;
@@ -268,7 +282,7 @@ public interface ClanHQVerifierConfig extends Config
         description = "Share your RSN and play and idle totals with ClanHQ and bingo participants. "
             + "Event managers can post totals in Discord. Idle starts after 60s without input.",
         section = BINGO_SECTION,
-        position = 7)
+        position = 8)
     default boolean bingoPlaytimeEnabled()
     {
         return false;

@@ -125,7 +125,8 @@ public final class ClanHQVerifierPlugin extends Plugin
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
-        if (!ClanHQVerifierConfig.GROUP.equals(event.getGroup()))
+        // Opacity is read directly on render. Moving the slider needs no server refresh.
+        if (!ClanHQVerifierConfig.GROUP.equals(event.getGroup()) || "bingoOverlayOpacity".equals(event.getKey()))
         {
             return;
         }
@@ -214,7 +215,8 @@ public final class ClanHQVerifierPlugin extends Plugin
                     () -> loggedInRsn,
                     config::bingoChallengePassword,
                     config::bingoEventPasswordColor,
-                    config::bingoChallengePasswordColor);
+                    config::bingoChallengePasswordColor,
+                    config::bingoOverlayOpacity);
                 overlayManager.add(bingoPasswordOverlay);
             }
         }

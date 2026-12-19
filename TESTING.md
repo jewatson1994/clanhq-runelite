@@ -95,6 +95,9 @@ $env:JAVA_HOME = (Get-ChildItem .\localonly\temurin17 -Directory | Select-Object
   a local password challenge. Verify that long names and passwords wrap,
   custom password colors apply, and the UTC clock advances. Switch characters
   and confirm the next screenshot shows the new RSN.
+- Move **Overlay Opacity** from 100% to 50% and 0% while the panel is visible.
+  Check that only the background and border fade, that the text stays legible,
+  and that the screenshot banner remains solid. Reset the slider to restore 100%.
 - On a fresh profile, confirm Bingo screenshots are disabled by default.
 - Click Bingo Character Submit and confirm the panel changes from
   `Not submitted` to `Baseline captured` and exactly one baseline embed is
