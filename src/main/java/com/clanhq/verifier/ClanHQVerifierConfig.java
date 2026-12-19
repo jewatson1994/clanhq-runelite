@@ -12,6 +12,7 @@ import net.runelite.client.config.Units;
 public interface ClanHQVerifierConfig extends Config
 {
     String GROUP = "clanhqVerifier";
+    String BINGO_COMPACT = "bingoOverlayCompact";
 
     enum DailyTasksDisplayMode
     {
@@ -244,11 +245,22 @@ public interface ClanHQVerifierConfig extends Config
     }
 
     @ConfigItem(
+        keyName = BINGO_COMPACT,
+        name = "Compact Overlay",
+        description = "Show only the event and UTC clock. Shift + right-click the overlay to expand or collapse it.",
+        section = BINGO_SECTION,
+        position = 5)
+    default boolean bingoOverlayCompact()
+    {
+        return false;
+    }
+
+    @ConfigItem(
         keyName = "bingoChallengePassword",
         name = "Challenge Password",
         description = "Shown in the overlay unless your clan has set one for the active Bingo event",
         section = BINGO_SECTION,
-        position = 5)
+        position = 6)
     default String bingoChallengePassword()
     {
         return "";
@@ -259,7 +271,7 @@ public interface ClanHQVerifierConfig extends Config
         name = "Event Password Color",
         description = "Colors below must be different. The Event Password itself always comes from ClanHQ - there is nothing to type in",
         section = BINGO_SECTION,
-        position = 6)
+        position = 7)
     default Color bingoEventPasswordColor()
     {
         return new Color(0xF5D493);
@@ -270,7 +282,7 @@ public interface ClanHQVerifierConfig extends Config
         name = "Challenge Password Color",
         description = "Colors below must be different",
         section = BINGO_SECTION,
-        position = 7)
+        position = 8)
     default Color bingoChallengePasswordColor()
     {
         return Color.WHITE;
@@ -282,7 +294,7 @@ public interface ClanHQVerifierConfig extends Config
         description = "Share your RSN and play and idle totals with ClanHQ and bingo participants. "
             + "Event managers can post totals in Discord. Idle starts after 60s without input.",
         section = BINGO_SECTION,
-        position = 8)
+        position = 9)
     default boolean bingoPlaytimeEnabled()
     {
         return false;

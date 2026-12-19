@@ -95,6 +95,13 @@ $env:JAVA_HOME = (Get-ChildItem .\localonly\temurin17 -Directory | Select-Object
   a local password challenge. Verify that long names and passwords wrap,
   custom password colors apply, and the UTC clock advances. Switch characters
   and confirm the next screenshot shows the new RSN.
+- Shift + right-click the overlay and choose **Collapse**. Confirm **Compact
+  Overlay** is checked, the UTC clock advances and the compact layout survives
+  a plugin restart. Use **Expand** to bring back all details. Toggle the
+  setting directly and check that the menu always offers the opposite action.
+- Alt + drag a side edge in both layouts. Check that the clock stays clear
+  at minimum width, expanding wraps long passwords, and collapsing restores
+  the narrow width. Alt + right-click to reset size and position.
 - Move **Overlay Opacity** from 100% to 50% and 0% while the panel is visible.
   Check that only the background and border fade, that the text stays legible,
   and that the screenshot banner remains solid. Reset the slider to restore 100%.

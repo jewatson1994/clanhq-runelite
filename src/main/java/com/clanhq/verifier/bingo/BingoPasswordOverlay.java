@@ -1,11 +1,13 @@
 package com.clanhq.verifier.bingo;
 
+import com.clanhq.verifier.ClanHQVerifierConfig;
 import com.clanhq.verifier.bingo.model.BingoManifest;
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.Font;
+import java.awt.FontMetrics;
 import java.awt.GradientPaint;
 import java.awt.Graphics2D;
 import java.awt.Polygon;
@@ -17,9 +19,11 @@ import java.time.ZoneOffset;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Locale;
-import java.util.function.IntSupplier;
+import java.util.function.Consumer;
 import java.util.function.Supplier;
+import net.runelite.api.MenuAction;
 import net.runelite.client.ui.overlay.Overlay;
+import net.runelite.client.ui.overlay.OverlayMenuEntry;
 import net.runelite.client.ui.overlay.OverlayPosition;
 
 import static com.clanhq.verifier.bingo.BingoStyle.*;
@@ -32,8 +36,7 @@ import static com.clanhq.verifier.bingo.BingoStyle.*;
  * The Event Password is always whatever the active manifest
  * carries; the Challenge Password falls back to a local config value when
  * the clan hasn't set one centrally - see {@link BingoPasswordResolver}.
- * That Challenge Password field is the only thing left for a player to
- * configure here.
+ * Compact mode keeps just the event name and UTC clock during gameplay.
  */
 public final class BingoPasswordOverlay extends Overlay
 {
@@ -41,6 +44,10 @@ public final class BingoPasswordOverlay extends Overlay
     private static final Font HEADING = TITLE.deriveFont(17f);
     private static final Font PLAYER = BOLD.deriveFont(18f);
     private static final Font STAMP = MONO.deriveFont(14f);
+    private static final Font COMPACT_TITLE = TITLE.deriveFont(12f);
+    private static final Font COMPACT_STAMP = MONO.deriveFont(Font.BOLD, 12f);
+    private static final DateTimeFormatter CLOCK_FORMAT =
+        DateTimeFormatter.ofPattern("HH:mm:ss 'UTC'", Locale.ROOT).withZone(ZoneOffset.UTC);
     private static final DateTimeFormatter TIMESTAMP_FORMAT =
         DateTimeFormatter.ofPattern("uuuu-MM-dd  HH:mm:ss 'UTC'", Locale.ROOT)
             .withZone(ZoneOffset.UTC);
@@ -48,42 +55,34 @@ public final class BingoPasswordOverlay extends Overlay
     private final Clock clock;
     private final Supplier<BingoManifest> manifestSupplier;
     private final Supplier<String> rsnSupplier;
-    private final Supplier<String> localChallengePasswordSupplier;
-    private final Supplier<Color> eventPasswordColorSupplier;
-    private final Supplier<Color> challengePasswordColorSupplier;
-    private final IntSupplier opacitySupplier;
+    private final ClanHQVerifierConfig config;
+    private final Consumer<Boolean> setCompact;
 
+    private OverlayMenuEntry layoutAction;
     private List<?> lastFrame;
     private BufferedImage card;
 
     public BingoPasswordOverlay(
         Supplier<BingoManifest> manifestSupplier,
         Supplier<String> rsnSupplier,
-        Supplier<String> localChallengePasswordSupplier,
-        Supplier<Color> eventPasswordColorSupplier,
-        Supplier<Color> challengePasswordColorSupplier,
-        IntSupplier opacitySupplier)
+        ClanHQVerifierConfig config,
+        Consumer<Boolean> setCompact)
     {
-        this(manifestSupplier, rsnSupplier, localChallengePasswordSupplier,
-            eventPasswordColorSupplier, challengePasswordColorSupplier, opacitySupplier, Clock.systemUTC());
+        this(manifestSupplier, rsnSupplier, config, setCompact, Clock.systemUTC());
     }
 
     BingoPasswordOverlay(
         Supplier<BingoManifest> manifestSupplier,
         Supplier<String> rsnSupplier,
-        Supplier<String> localChallengePasswordSupplier,
-        Supplier<Color> eventPasswordColorSupplier,
-        Supplier<Color> challengePasswordColorSupplier,
-        IntSupplier opacitySupplier,
+        ClanHQVerifierConfig config,
+        Consumer<Boolean> setCompact,
         Clock clock)
     {
         this.clock = clock;
         this.manifestSupplier = manifestSupplier;
         this.rsnSupplier = rsnSupplier;
-        this.localChallengePasswordSupplier = localChallengePasswordSupplier;
-        this.eventPasswordColorSupplier = eventPasswordColorSupplier;
-        this.challengePasswordColorSupplier = challengePasswordColorSupplier;
-        this.opacitySupplier = opacitySupplier;
+        this.config = config;
+        this.setCompact = setCompact;
         setPosition(OverlayPosition.TOP_LEFT);
         setMovable(true);
         setResizable(true);
@@ -93,7 +92,7 @@ public final class BingoPasswordOverlay extends Overlay
     public Dimension render(Graphics2D graphics)
     {
         BingoManifest event = manifestSupplier.get();
-        String challenge = BingoPasswordResolver.resolve(localChallengePasswordSupplier.get(),
+        String challenge = BingoPasswordResolver.resolve(config.bingoChallengePassword(),
             event == null ? null : event.getChallengePassword());
         if (event == null && challenge.isEmpty())
         {
@@ -106,36 +105,96 @@ public final class BingoPasswordOverlay extends Overlay
         String name = rsnSupplier.get();
         String rsn = name == null ? "" : name.trim();
         Dimension size = getPreferredSize();
-        int width = size == null || size.width <= 0 ? DEFAULT_WIDTH : Math.max(236, Math.min(600, size.width));
-        Color eventColor = eventPasswordColorSupplier.get();
-        Color challengeColor = challengePasswordColorSupplier.get();
-        int opacity = Math.max(0, Math.min(100, opacitySupplier.getAsInt()));
+        boolean compact = config.bingoOverlayCompact();
+        int width = size == null || size.width <= 0 ? DEFAULT_WIDTH
+            : Math.max(compact ? 144 : 236, Math.min(600, size.width));
+        Color eventColor = config.bingoEventPasswordColor();
+        Color challengeColor = config.bingoChallengePasswordColor();
+        int opacity = Math.max(0, Math.min(100, config.bingoOverlayOpacity()));
         // Only repaint once a second unless the player, event or settings change.
         List<?> key = java.util.Arrays.asList(now.getEpochSecond(), event, rsn, challenge,
-            eventColor, challengeColor, width, opacity);
+            eventColor, challengeColor, width, opacity, compact);
         if (!key.equals(lastFrame))
         {
-            String countdown = event != null && now.isBefore(event.getStartsAt())
-                ? "Starts in " + BingoCountdownFormatter.format(Duration.between(now, event.getStartsAt())) : "";
-            String team = "";
-            if (event != null)
-            {
-                team = event.getTeamName() != null ? event.getTeamName()
-                    : (event.hasParticipation() ? "No team yet" : "Unknown");
-            }
-            String password = event == null || event.getEventPassword() == null ? "" : event.getEventPassword();
-            card = draw(width, event == null ? "Bingo challenge" : event.getName(), countdown,
-                rsn, team, password, eventColor, challenge, challengeColor, TIMESTAMP_FORMAT.format(now), opacity);
+            updateMenu(compact);
+            String title = event == null ? "Bingo challenge" : event.getName();
+            card = compact ? drawCompact(width, title, CLOCK_FORMAT.format(now), opacity)
+                : draw(width, title, event, now, rsn, eventColor, challenge, challengeColor, opacity);
             lastFrame = key;
         }
         graphics.drawImage(card, 0, 0, null);
         return new Dimension(card.getWidth(), card.getHeight());
     }
 
-    private static BufferedImage draw(int width, String title, String countdown,
-        String rsn, String team, String password, Color eventColor, String challenge,
-        Color challengeColor, String timestamp, int opacity)
+    private void updateMenu(boolean compact)
     {
+        String option = compact ? "Expand" : "Collapse";
+        if (layoutAction != null)
+        {
+            if (option.equals(layoutAction.getOption()))
+            {
+                return;
+            }
+            getMenuEntries().remove(layoutAction);
+        }
+        layoutAction = addMenuEntry(MenuAction.RUNELITE_OVERLAY, option, "ClanHQ Bingo",
+            entry -> setCompact.accept(!compact));
+    }
+
+    private static BufferedImage drawCompact(int width, String title, String time, int opacity)
+    {
+        int height = 38;
+        BufferedImage image = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        configure(g);
+        frame(g, width, height, 0, opacity);
+        crest(g, 12, 8, 22);
+        int timeX = width - 14 - g.getFontMetrics(COMPACT_STAMP).stringWidth(time);
+        String name = fitTitle(g.getFontMetrics(COMPACT_TITLE), title, timeX - 37 - 7);
+        Color shadow = textShadow(opacity);
+        label(g, COMPACT_TITLE, name, 37, 23, new Color(0xF2D29B), shadow);
+        label(g, COMPACT_STAMP, time, timeX, 23, new Color(0xC3D6CD), shadow);
+        g.dispose();
+        return image;
+    }
+
+    private static String fitTitle(FontMetrics metrics, String title, int available)
+    {
+        if (metrics.stringWidth(title) <= available)
+        {
+            return title;
+        }
+        // At the narrowest sizes, leave room for the clock instead of showing a few letters.
+        if (available < metrics.stringWidth("Bingo…"))
+        {
+            return metrics.stringWidth("Bingo") <= available ? "Bingo" : "";
+        }
+        int end = 0;
+        while (end < title.length())
+        {
+            int next = title.offsetByCodePoints(end, 1);
+            if (metrics.stringWidth(title.substring(0, next) + "…") > available)
+            {
+                break;
+            }
+            end = next;
+        }
+        return title.substring(0, end).stripTrailing() + "…";
+    }
+
+    private static BufferedImage draw(int width, String title, BingoManifest event, Instant now,
+        String rsn, Color eventColor, String challenge, Color challengeColor, int opacity)
+    {
+        String countdown = event != null && now.isBefore(event.getStartsAt())
+            ? "Starts in " + BingoCountdownFormatter.format(Duration.between(now, event.getStartsAt())) : "";
+        String team = "";
+        if (event != null)
+        {
+            team = event.getTeamName() != null ? event.getTeamName()
+                : (event.hasParticipation() ? "No team yet" : "Unknown");
+        }
+        String password = event == null || event.getEventPassword() == null ? "" : event.getEventPassword();
+        String timestamp = TIMESTAMP_FORMAT.format(now);
         // Measure using the same font context as the off-screen card (independent of client scaling).
         Graphics2D measure = new BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB).createGraphics();
         configure(measure);
@@ -157,7 +216,7 @@ public final class BingoPasswordOverlay extends Overlay
         Graphics2D g = image.createGraphics();
         configure(g);
         frame(g, width, height, divider, opacity);
-        Color shadow = new Color(0, 0, 0, Math.min(220, (100 - opacity) * 4));
+        Color shadow = textShadow(opacity);
         crest(g, 13, 10, 28);
         int y = 30;
         for (String line : heading)
@@ -210,6 +269,11 @@ public final class BingoPasswordOverlay extends Overlay
         return image;
     }
 
+    private static Color textShadow(int opacity)
+    {
+        return new Color(0, 0, 0, Math.min(220, (100 - opacity) * 4));
+    }
+
     private static void label(Graphics2D g, Font font, String value, int x, int y, Color color, Color shadow)
     {
         g.setFont(font);
@@ -253,9 +317,12 @@ public final class BingoPasswordOverlay extends Overlay
             diamond(g, x, 9, 2, 0xD3B97E);
             diamond(g, x, height - 10, 2, 0xD3B97E);
         }
-        g.setColor(new Color(0x617365));
-        g.drawLine(15, divider, width - 16, divider);
-        diamond(g, width / 2, divider, 3, 0xD0AC68);
+        if (divider > 0)
+        {
+            g.setColor(new Color(0x617365));
+            g.drawLine(15, divider, width - 16, divider);
+            diamond(g, width / 2, divider, 3, 0xD0AC68);
+        }
 
         // Fade the completed frame once, including overlapping border strokes.
         if (opacity < 100)

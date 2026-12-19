@@ -1,5 +1,6 @@
 package com.clanhq.verifier.bingo;
 
+import com.clanhq.verifier.ClanHQVerifierConfig;
 import com.clanhq.verifier.bingo.model.BingoCharacterCheckStatus;
 import com.clanhq.verifier.bingo.model.BingoManifest;
 import java.awt.Color;
@@ -12,8 +13,8 @@ import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.List;
-import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import net.runelite.api.MenuAction;
 import org.junit.Test;
 
 import static org.junit.Assert.*;
@@ -23,6 +24,8 @@ public final class BingoPasswordOverlayTest
     private static final Instant START = Instant.parse("2026-12-05T00:00:00Z");
     private static final ZoneId PLAYER_ZONE = ZoneOffset.ofHours(-5);
     private final AtomicReference<String> playerName = new AtomicReference<>("Player");
+    private int opacity = 100;
+    private boolean compact;
 
     @Test
     public void timestampAdvancesAcrossUtcMidnightAsScheduledEventStarts()
@@ -95,26 +98,100 @@ public final class BingoPasswordOverlayTest
     @Test
     public void backgroundOpacityChangesWithinTheSameSecondAndPreservesForeground()
     {
-        AtomicInteger opacity = new AtomicInteger(100);
-        BingoPasswordOverlay panel = new BingoPasswordOverlay(() -> null, playerName::get,
-            () -> "local", () -> Color.RED, () -> Color.CYAN, opacity::get, Clock.fixed(START, PLAYER_ZONE));
+        BingoPasswordOverlay panel = overlay(null, "local", Clock.fixed(START, PLAYER_ZONE));
         BufferedImage opaque = render(panel);
         assertEquals(255, opaque.getRGB(10, 55) >>> 24);
-        opacity.set(50);
+        opacity = 50;
         BufferedImage half = render(panel);
         assertEquals(128, half.getRGB(10, 55) >>> 24);
         assertEquals(128, half.getRGB(102, 44) >>> 24);
-        opacity.set(0);
+        opacity = 0;
         BufferedImage clear = render(panel);
         assertEquals(0, clear.getRGB(10, 55) >>> 24);
         assertEquals(0, clear.getRGB(102, 44) >>> 24);
         assertTrue(containsColor(clear, 0xF2D29B));
         assertTrue(containsColor(clear, Color.CYAN.getRGB()));
         assertTrue(containsColor(clear, 0xC3D6CD));
-        opacity.set(-5);
+        opacity = -5;
         assertArrayEquals(pixels(clear), pixels(render(panel)));
-        opacity.set(150);
+        opacity = 150;
         assertArrayEquals(pixels(opaque), pixels(render(panel)));
+    }
+
+    @Test
+    public void collapseAndExpandInOneSecondRestoreFullDetailsAndWidth()
+    {
+        assertFalse(new ClanHQVerifierConfig() { }.bingoOverlayCompact());
+        BingoManifest event = new BingoManifest("winter", "Winter Bingo", START, START.plusSeconds(3600),
+            List.of(), BingoCharacterCheckStatus.empty(), "ClanHQ", null, true, "Team", "event-code", "challenge");
+        BingoPasswordOverlay panel = overlay(event, "", Clock.fixed(START, PLAYER_ZONE));
+        panel.setPreferredSize(new Dimension(310, 80));
+        BufferedImage expanded = render(panel);
+        assertEquals("Collapse", panel.getMenuEntries().get(0).getOption());
+        assertTrue(containsColor(expanded, Color.RED.getRGB()));
+        assertTrue(containsColor(expanded, Color.CYAN.getRGB()));
+        compact = true;
+        BufferedImage bar = render(panel);
+        assertEquals(310, bar.getWidth());
+        assertEquals(38, bar.getHeight());
+        assertEquals(1, panel.getMenuEntries().size());
+        assertEquals(MenuAction.RUNELITE_OVERLAY, panel.getMenuEntries().get(0).getMenuAction());
+        assertEquals("Expand", panel.getMenuEntries().get(0).getOption());
+        assertFalse(containsColor(bar, Color.RED.getRGB()));
+        assertFalse(containsColor(bar, Color.CYAN.getRGB()));
+        compact = false;
+        assertArrayEquals(pixels(expanded), pixels(render(panel)));
+        assertEquals(1, panel.getMenuEntries().size());
+        assertEquals("Collapse", panel.getMenuEntries().get(0).getOption());
+    }
+
+    @Test
+    public void narrowCompactBarKeepsClockVisibleAndAdvancingWithLongTitle()
+    {
+        compact = true;
+        AtomicReference<Instant> now = new AtomicReference<>(START);
+        BingoManifest event = new BingoManifest("winter", "A very long winter bingo name".repeat(3),
+            START, START.plusSeconds(3600), List.of());
+        BingoPasswordOverlay panel = overlay(event, "", clockAt(now, PLAYER_ZONE));
+        panel.setPreferredSize(new Dimension(90, 450));
+        BufferedImage narrow = render(panel);
+        assertEquals(144, narrow.getWidth());
+        assertEquals(38, narrow.getHeight());
+        BingoPasswordOverlay utc = overlay(event, "", Clock.fixed(START, ZoneOffset.UTC));
+        utc.setPreferredSize(new Dimension(144, 38));
+        assertArrayEquals(pixels(narrow), pixels(render(utc)));
+        now.set(START.plusSeconds(1));
+        assertFalse(Arrays.equals(pixels(narrow), pixels(render(panel))));
+        assertEquals(1, panel.getMenuEntries().size());
+        compact = false;
+        assertEquals(236, render(panel).getWidth());
+        compact = true;
+        assertEquals(144, render(panel).getWidth());
+        panel.setPreferredSize(new Dimension(220, 38));
+        BufferedImage medium = render(panel);
+        assertEquals(38, medium.getHeight());
+        assertTrue(containsColor(medium, 0xF2D29B));
+        panel.setPreferredSize(null);
+        assertEquals(264, render(panel).getWidth());
+    }
+
+    @Test
+    public void compactChallengeHonorsOpacityAndStaysHiddenWithoutAChallenge()
+    {
+        compact = true;
+        Clock clock = Clock.fixed(START, PLAYER_ZONE);
+        assertNull(render(overlay(null, " ", clock)));
+        BingoPasswordOverlay panel = overlay(null, "local", clock);
+        BufferedImage bar = render(panel);
+        assertEquals(38, bar.getHeight());
+        assertEquals(255, bar.getRGB(40, 6) >>> 24);
+        opacity = 0;
+        BufferedImage clear = render(panel);
+        assertEquals(0, clear.getRGB(40, 6) >>> 24);
+        assertTrue(containsColor(clear, 0xF2D29B));
+        // The clock remains legible even if the font renderer smooths every glyph.
+        BufferedImage clockArea = clear.getSubimage(180, 10, 70, 18);
+        assertTrue(Arrays.stream(pixels(clockArea)).anyMatch(pixel -> (pixel >>> 24) > 128));
     }
 
     @Test
@@ -125,8 +202,15 @@ public final class BingoPasswordOverlayTest
 
     private BingoPasswordOverlay overlay(BingoManifest manifest, String challenge, Clock clock)
     {
-        return new BingoPasswordOverlay(() -> manifest, playerName::get,
-            () -> challenge, () -> Color.RED, () -> Color.CYAN, () -> 100, clock);
+        ClanHQVerifierConfig config = new ClanHQVerifierConfig()
+        {
+            @Override public String bingoChallengePassword() { return challenge; }
+            @Override public Color bingoEventPasswordColor() { return Color.RED; }
+            @Override public Color bingoChallengePasswordColor() { return Color.CYAN; }
+            @Override public int bingoOverlayOpacity() { return opacity; }
+            @Override public boolean bingoOverlayCompact() { return compact; }
+        };
+        return new BingoPasswordOverlay(() -> manifest, playerName::get, config, value -> compact = value, clock);
     }
 
     private static BufferedImage render(BingoPasswordOverlay overlay)
