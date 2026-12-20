@@ -13,11 +13,6 @@ configured destination and data categories and requires confirmation.
 
 ## External requests
 
-Verify Character requests public raid kill counts from the RuneScape hiscores
-and synchronized Collection Log information from TempleOSRS for the logged-in
-RSN. The plugin does not send bank, inventory, equipment, boat, or POH contents
-to those services.
-
 Character Sync sends the RSN, levels, capture timestamp, submission ID, and
 complete bank, inventory, and equipment contents to the configured ClanHQ
 server. Promotion requirements are not present in or evaluated by RuneLite.
