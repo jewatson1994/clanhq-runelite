@@ -8,8 +8,11 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.function.IntPredicate;
 import javax.inject.Inject;
+import net.runelite.api.ChatMessageType;
 import net.runelite.api.Client;
 import net.runelite.api.EquipmentInventorySlot;
 import net.runelite.api.GameState;
@@ -37,6 +40,82 @@ public final class LocalPlayerSnapshotService
     {
         this.client = client;
         this.itemManager = itemManager;
+    }
+
+    /** Client thread only, for checking existing combat after a tracking gap. */
+    public Player soloPlayer() { return client.getLocalPlayer(); }
+    public Client soloClient() { return client; }
+
+    private Item[] soloItems(String rsn, int containerId)
+    {
+        Player player = client.getLocalPlayer();
+        if (client.getGameState() != GameState.LOGGED_IN || player == null
+            || rsn == null || !rsn.equals(player.getName()))
+        {
+            return null;
+        }
+        ItemContainer container = client.getItemContainer(containerId);
+        return container == null ? null : container.getItems();
+    }
+
+    /** Client thread only. Return null for unavailable or the local-only list of blockers.
+     * Never collect the backpack contents into a bingo report. */
+    public List<Integer> lockedInventoryItems(String rsn, IntPredicate locked)
+    {
+        Item[] inventory = soloItems(rsn, InventoryID.INV);
+        if (inventory == null) { return null; }
+        List<Integer> matches = new ArrayList<>();
+        for (Item item : inventory)
+        {
+            if (item == null) { return null; }
+            int id = item.getId();
+            if (id == -1) { continue; }
+            if (id <= 0) { return null; }
+            if (locked.test(id)) { matches.add(id); }
+        }
+        return matches;
+    }
+
+    public void warnSoloPlayer(String message)
+    {
+        boolean transparent = client.isResized() && client.getVarbitValue(VarbitID.CHATBOX_TRANSPARENCY) == 1;
+        client.addChatMessage(ChatMessageType.GAMEMESSAGE, "",
+            soloWarning(message, transparent), null, false);
+    }
+
+    static String soloWarning(String message, boolean transparent)
+    {
+        // Fixed chat always uses parchment. Leave the message body in the player's normal chat color.
+        String color = transparent ? "ffdb7a" : "720b12";
+        return "<col=" + color + ">ClanHQ Bingo:</col> " + message;
+    }
+
+    /** Client thread only. Never treat an unavailable equipment container as unarmed. */
+    public List<Integer> equippedItemIds(String rsn)
+    {
+        Item[] equipped = soloItems(rsn, InventoryID.WORN);
+        if (equipped == null) { return null; }
+        List<Integer> ids = new ArrayList<>();
+        for (Item item : equipped)
+        {
+            if (item == null) { return null; }
+            if (item.getId() == -1) { continue; }
+            if (item.getId() <= 0) { return null; }
+            ids.add(item.getId());
+        }
+        return ids;
+    }
+
+    public Map<String, Integer> soloSkillTotals()
+    {
+        Map<String, Integer> totals = new LinkedHashMap<>();
+        for (Skill skill : Skill.values())
+        {
+            if (skill == Skill.OVERALL) { continue; }
+            String key = skill.name().toLowerCase(Locale.ROOT);
+            totals.put("runecraft".equals(key) ? "runecrafting" : key, client.getSkillExperience(skill));
+        }
+        return totals;
     }
 
     public VerificationSnapshot captureCompleteItemsEvidence()

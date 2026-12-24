@@ -3,6 +3,7 @@ package com.clanhq.verifier.bingo;
 import com.clanhq.verifier.bingo.model.BingoDrop;
 import com.clanhq.verifier.bingo.model.BingoManifest;
 import com.clanhq.verifier.bingo.model.BingoActivity;
+import com.clanhq.verifier.bingo.model.DripBankRules;
 import com.clanhq.verifier.bingo.model.RaidProgress;
 import java.awt.BorderLayout;
 import java.awt.Color;
@@ -10,26 +11,36 @@ import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.Font;
 import java.net.URI;
+import java.time.Instant;
 import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
 import java.util.function.Function;
+import java.util.function.IntConsumer;
 import javax.swing.BorderFactory;
 import javax.swing.Box;
 import javax.swing.BoxLayout;
 import javax.swing.JComponent;
 import javax.swing.JButton;
+import javax.swing.JComboBox;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JScrollPane;
+import net.runelite.api.gameval.ItemID;
 import net.runelite.client.ui.ColorScheme;
 import net.runelite.client.util.AsyncBufferedImage;
 import net.runelite.client.util.LinkBrowser;
+import net.runelite.client.util.QuantityFormatter;
 
 final class BingoPanel extends JPanel
 {
     private static final int WRAP_WIDTH = 200;
     private static final Color CARD_COLOR = new Color(39, 39, 43);
     private static final Color TITLE_COLOR = new Color(0x6FA8DC);
+    private static final String PAUSED_MESSAGE =
+        "Bingo tracking is paused. Drops, XP, activities and playtime won’t count.";
 
     private final JLabel titleLabel = new JLabel("Bingo Companion");
     private final JLabel eventLabel = new JLabel("Bingo board");
@@ -43,12 +54,21 @@ final class BingoPanel extends JPanel
     private static final DateTimeFormatter ACTIVITY_TIME =
         DateTimeFormatter.ofPattern("MMM d, h:mm a").withZone(ZoneId.systemDefault());
     private final JButton refreshButton = new JButton("Refresh");
+    private final JButton trackingButton = new JButton("Pause tracking");
     private final JButton siteButton = new JButton("Bingo site ↗");
     private final JLabel raidProgressHeader = sectionLabel("Raid Progress");
     private final JPanel raidProgressPanel = new JPanel();
+    private final JPanel bankPanel = verticalPanel();
+    private Integer selectedReward;
     private String siteUrl;
+    private boolean trackingPaused;
 
     BingoPanel(Runnable refreshAction)
+    {
+        this(refreshAction, () -> {});
+    }
+
+    BingoPanel(Runnable refreshAction, Runnable toggleAction)
     {
         setLayout(new BorderLayout());
         setBorder(BorderFactory.createEmptyBorder(8, 8, 8, 8));
@@ -75,6 +95,13 @@ final class BingoPanel extends JPanel
         header.add(Box.createRigidArea(new Dimension(0, 6)));
         statusLabel.setAlignmentX(Component.LEFT_ALIGNMENT);
         header.add(statusLabel);
+        header.add(Box.createVerticalStrut(5));
+        trackingButton.setAlignmentX(Component.LEFT_ALIGNMENT);
+        trackingButton.setVisible(false);
+        trackingButton.addActionListener(event -> toggleAction.run());
+        capHeightToPreferred(trackingButton);
+        header.add(trackingButton);
+        header.add(Box.createVerticalStrut(5));
 
         JPanel summary = new JPanel();
         summary.setLayout(new BoxLayout(summary, BoxLayout.Y_AXIS));
@@ -99,6 +126,10 @@ final class BingoPanel extends JPanel
         JPanel content = verticalPanel();
         content.add(summary);
         content.add(Box.createRigidArea(new Dimension(0, 7)));
+        bankPanel.setBackground(CARD_COLOR);
+        bankPanel.setBorder(BorderFactory.createEmptyBorder(6, 6, 6, 6));
+        bankPanel.setVisible(false);
+        content.add(bankPanel);
         content.add(playtime);
 
         raidProgressHeader.setAlignmentX(Component.LEFT_ALIGNMENT);
@@ -135,8 +166,32 @@ final class BingoPanel extends JPanel
         showStatus("Load the active Bingo event to begin.");
     }
 
+    void setTrackingPaused(boolean paused)
+    {
+        if (trackingPaused == paused) { return; }
+        trackingPaused = paused;
+        trackingButton.setText(paused ? "Resume tracking" : "Pause tracking");
+        showTrackingLabel(false);
+        showStatus(paused ? PAUSED_MESSAGE : "Checking the active Bingo event…");
+        if (paused)
+        {
+            showBank(null, null);
+            playtime.showPlaytime(null, false);
+        }
+    }
+
+    private void showTrackingLabel(boolean active)
+    {
+        String label = active ? "Tracking: Active" : "Tracking: Inactive";
+        trackingLabel.setForeground(trackingPaused
+            ? ColorScheme.BRAND_ORANGE : participationLabel.getForeground());
+        trackingLabel.setText(trackingPaused ? "Tracking: Paused" : label);
+    }
+
     void setLoading()
     {
+        trackingButton.setVisible(false);
+        showBank(null, null);
         playtime.showPlaytime(null, false);
         refreshButton.setEnabled(false);
         eventLabel.setText("Bingo board");
@@ -151,8 +206,14 @@ final class BingoPanel extends JPanel
 
     void showManifest(BingoManifest manifest, boolean sharingTime)
     {
+        if (!manifest.isTrackingEnabled() || !manifest.isJoined()
+            || manifest.getGearRules() == null || manifest.getGearRules().bank() == null)
+        {
+            showBank(null, null);
+        }
         refreshButton.setEnabled(true);
-        playtime.showPlaytime(manifest.getPlaytime(), sharingTime);
+        updateTrackingControl(manifest, sharingTime, Instant.now());
+        playtime.showPlaytime(trackingPaused ? null : manifest.getPlaytime(), !trackingPaused && sharingTime);
         siteUrl = manifest.getSiteUrl();
         titleLabel.setText("Bingo Companion");
         eventLabel.setText(wrappedText(manifest.getName()));
@@ -162,24 +223,190 @@ final class BingoPanel extends JPanel
         teamLabel.setText("Team: " + (manifest.getTeamName() == null
             ? missingTeam : manifest.getTeamName()));
         boolean tracking = manifest.isTrackingEnabled();
-        trackingLabel.setText(tracking ? "Tracking: Active" : "Tracking: Inactive");
-        showStatus(tracking ? "Ready to track eligible Bingo drops."
-            : "Use manual screenshots for this board. Automatic drop tracking is off.");
+        showTrackingLabel(tracking);
+        String message = tracking ? "Ready to track eligible Bingo drops."
+            : "Use manual screenshots for this board. Automatic drop tracking is off.";
+        showStatus(trackingPaused && trackingButton.isVisible() ? PAUSED_MESSAGE : message);
+        if (tracking && manifest.isSolo())
+        {
+            boolean progression = manifest.getGearRules() != null;
+            teamLabel.setText(progression ? "Progression bingo" : "Solo bingo");
+            showSoloStatus(manifest, "Tile credit paused", progression
+                ? "Checking worn gear and inventory…" : "Checking your registered character…");
+        }
         if (manifest.getActivityEventId() == null)
         {
             showActivityMessage("Activity is unavailable for this bingo.");
         }
     }
 
+    void updateTrackingControl(BingoManifest manifest, boolean sharingTime, Instant now)
+    {
+        boolean available = refreshButton.isEnabled() && manifest != null && manifest.isJoined()
+            && (manifest.isTrackingEnabled() || (sharingTime && manifest.getPlaytime() != null))
+            && !now.isBefore(manifest.getStartsAt()) && now.isBefore(manifest.getEndsAt());
+        trackingButton.setVisible(available);
+        trackingLabel.setVisible(available);
+    }
+
+    void showSoloStatus(BingoManifest active, String label, String reason)
+    {
+        if (trackingPaused) { return; }
+        trackingLabel.setForeground(reason == null
+            ? participationLabel.getForeground() : ColorScheme.BRAND_ORANGE);
+        trackingLabel.setText(label);
+        String ready = active.getGearRules() == null ? "Tracking drops, XP, kills and activities."
+            : "Worn gear and inventory checks passed.";
+        showStatus(reason == null ? ready : reason);
+    }
+
+    /** Only the sidebar can request a bingo allocation. Bank items stay under game control. */
+    public void showBank(DripBankRules bank, IntConsumer allocate)
+    {
+        bankPanel.removeAll();
+        boolean show = !trackingPaused && bank != null && allocate != null;
+        bankPanel.setVisible(show);
+        if (!show)
+        {
+            selectedReward = null;
+            return;
+        }
+
+        List<Integer> ids = new ArrayList<>(bank.rewards().keySet());
+        ids.sort(Comparator.comparing((Integer id) -> !bank.unlockable(id))
+            .thenComparing(bank.rewards()::get, String.CASE_INSENSITIVE_ORDER));
+        long ready = ids.stream().filter(bank::unlockable).count();
+        bankPanel.add(sectionLabel("Drip Bank · " + ready + " ready"));
+        int coins = bank.usable(ItemID.COINS, Integer.MAX_VALUE);
+        JLabel total = new JLabel(QuantityFormatter.formatNumber(coins) + " eligible GP");
+        total.setAlignmentX(Component.LEFT_ALIGNMENT);
+        total.setToolTipText("Confirmed total, including carried coins. The bank shows how much more you can withdraw.");
+        bankPanel.add(total);
+        if (bank.inReview(ItemID.COINS))
+        {
+            JLabel pending = new JLabel("GP gain awaiting review");
+            pending.setAlignmentX(Component.LEFT_ALIGNMENT);
+            pending.setForeground(ColorScheme.BRAND_ORANGE);
+            bankPanel.add(pending);
+        }
+        if (ids.isEmpty())
+        {
+            selectedReward = null;
+            updateBankLayout();
+            return;
+        }
+        bankPanel.add(Box.createVerticalStrut(4));
+        JComboBox<String> choices = new JComboBox<>();
+        for (int id : ids)
+        {
+            choices.addItem((bank.unlockable(id) ? "✓ " : "  ") + bank.rewards().get(id));
+        }
+        choices.setSelectedIndex(Math.max(0, ids.indexOf(selectedReward)));
+        choices.setAlignmentX(Component.LEFT_ALIGNMENT);
+        capHeightToPreferred(choices);
+        bankPanel.add(choices);
+        bankPanel.add(Box.createVerticalStrut(4));
+        JLabel balance = new JLabel("Balance / cost");
+        balance.setAlignmentX(Component.LEFT_ALIGNMENT);
+        balance.setForeground(ColorScheme.LIGHT_GRAY_COLOR);
+        bankPanel.add(balance);
+        JLabel progress = new JLabel();
+        progress.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bankPanel.add(progress);
+        JLabel prompt = new JLabel();
+        prompt.setForeground(Color.WHITE);
+        prompt.setAlignmentX(Component.LEFT_ALIGNMENT);
+        bankPanel.add(prompt);
+        bankPanel.add(Box.createVerticalStrut(5));
+        Box actions = Box.createHorizontalBox();
+        actions.setAlignmentX(Component.LEFT_ALIGNMENT);
+        JButton unlock = new JButton("Unlock gear…");
+        JButton cancel = new JButton("Cancel");
+        JButton confirm = new JButton("Confirm");
+        actions.add(unlock);
+        actions.add(cancel);
+        actions.add(confirm);
+        bankPanel.add(actions);
+
+        Runnable select = () ->
+        {
+            if (choices.getParent() != bankPanel || choices.getSelectedIndex() < 0) { return; }
+            selectedReward = ids.get(choices.getSelectedIndex());
+            String reason = bank.reason(selectedReward);
+            balance.setVisible(reason.contains("/"));
+            progress.setText(wrappedText(reason, WRAP_WIDTH - 24));
+            boolean available = bank.unlockable(selectedReward);
+            progress.setForeground(available ? new Color(0x7CD9A4) : ColorScheme.LIGHT_GRAY_COLOR);
+            choices.setEnabled(true);
+            unlock.setEnabled(available);
+            unlock.setVisible(true);
+            prompt.setVisible(false);
+            cancel.setVisible(false);
+            confirm.setVisible(false);
+            updateBankLayout();
+        };
+        choices.addActionListener(event -> select.run());
+        cancel.addActionListener(event -> select.run());
+        unlock.addActionListener(event ->
+        {
+            choices.setEnabled(false);
+            unlock.setVisible(false);
+            String name = bank.rewards().get(ids.get(choices.getSelectedIndex()));
+            prompt.setText(wrappedText("Spend the listed cost to unlock " + name
+                + " for bingo? Your game items stay unchanged.", WRAP_WIDTH - 24));
+            prompt.setVisible(true);
+            cancel.setVisible(true);
+            confirm.setVisible(true);
+            updateBankLayout();
+        });
+        confirm.addActionListener(event ->
+        {
+            // A refresh, sign-out or event change invalidates the entire confirmation.
+            if (choices.getParent() != bankPanel || !confirm.isVisible() || choices.getSelectedIndex() < 0)
+            {
+                return;
+            }
+            int id = ids.get(choices.getSelectedIndex());
+            if (!bank.unlockable(id)) { return; }
+            confirm.setEnabled(false);
+            cancel.setVisible(false);
+            prompt.setText("Unlock requested.");
+            updateBankLayout();
+            allocate.accept(id);
+        });
+        select.run();
+    }
+
+    private void updateBankLayout()
+    {
+        bankPanel.invalidate();
+        capHeightToPreferred(bankPanel);
+        bankPanel.revalidate();
+        bankPanel.repaint();
+    }
+
+    void clearUserDrops()
+    {
+        userActivity.clear();
+    }
+
+    void clearBoardActivity()
+    {
+        clearUserDrops();
+        showActivityMessage("Load a bingo to see recent drops.");
+    }
+
     void showManifestError(String message, String responseSiteUrl)
     {
+        updateTrackingControl(null, false, Instant.now());
+        showBank(null, null);
         playtime.showPlaytime(null, false);
         refreshButton.setEnabled(true);
         siteUrl = responseSiteUrl;
         eventLabel.setText("Bingo board unavailable");
         participationLabel.setText("RSVP: Unknown");
         teamLabel.setText("Team: Unknown");
-        trackingLabel.setText("Tracking: Inactive");
+        showTrackingLabel(false);
         showStatus(message);
         showActivityMessage("Load a bingo to see recent drops.");
     }

@@ -51,6 +51,14 @@ final class UserActivityPanel extends JPanel
         repaint();
     }
 
+    void clear()
+    {
+        removeAll();
+        add(empty);
+        revalidate();
+        repaint();
+    }
+
     void showResult(BingoDrop drop, boolean successful, String message)
     {
         for (Component component : getComponents())

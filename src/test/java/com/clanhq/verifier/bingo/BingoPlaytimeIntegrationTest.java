@@ -9,6 +9,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.SwingUtilities;
@@ -41,7 +42,7 @@ public class BingoPlaytimeIntegrationTest
             "\"participation\":{\"joined\":true},\"playtime\":{\"event_id\":\"5\","
                 + "\"rsn\":\"My Player\",\"players\":[]},\"items\":[]");
         List<Request> uploads = new CopyOnWriteArrayList<>();
-        CountDownLatch loaded = new CountDownLatch(1);
+        Semaphore loaded = new Semaphore(0);
         OkHttpClient http = new OkHttpClient.Builder().addInterceptor(chain ->
         {
             Request request = chain.request();
@@ -62,11 +63,11 @@ public class BingoPlaytimeIntegrationTest
                 .body(ResponseBody.create(MediaType.parse("application/json"), body)).build();
         }).build();
         BingoFeature feature = new BingoFeature(new BingoApiClient(http, config, new ApiDestinationService()),
-            null, () -> false, null, null, null, null, () -> null, loaded::countDown);
+            null, () -> false, null, null, null, null, () -> null, loaded::release);
         try
         {
             SwingUtilities.invokeAndWait(feature::startUp);
-            assertTrue(loaded.await(5, TimeUnit.SECONDS));
+            assertTrue(loaded.tryAcquire(5, TimeUnit.SECONDS));
             SwingUtilities.invokeAndWait(() -> {});
             long start = Instant.parse("2026-12-05T00:00:00Z").toEpochMilli();
             String rsn = "My Player";
@@ -81,6 +82,9 @@ public class BingoPlaytimeIntegrationTest
                 feature.samplePlaytime(rsn, start + i * 1_000, i <= 20 ? 0 : 61_000);
             }
             feature.samplePlaytime(rsn, start + 31_000, 0);
+            SwingUtilities.invokeAndWait(feature::toggleTracking);
+            feature.samplePlaytime(rsn, start + 32_000, 0);
+            feature.samplePlaytime(rsn, start + 33_000, 0);
             feature.samplePlaytime("Other", start + 32_000, 0);
             feature.samplePlaytime("Other", start + 33_000, 0);
             feature.stopPlaytime();
@@ -90,6 +94,9 @@ public class BingoPlaytimeIntegrationTest
             {
                 assertTrue(idle.await(5, TimeUnit.SECONDS));
             }
+            SwingUtilities.invokeAndWait(feature::toggleTracking);
+            assertTrue(loaded.tryAcquire(5, TimeUnit.SECONDS));
+            SwingUtilities.invokeAndWait(() -> {});
             feature.samplePlaytime(rsn, start + 34_000, 0);
             feature.samplePlaytime(rsn, start + 35_000, 0);
             enabled.set(false);

@@ -7,12 +7,16 @@ import com.clanhq.verifier.bingo.model.BingoCharacterSubmission;
 import com.clanhq.verifier.bingo.model.BingoManifest;
 import com.clanhq.verifier.bingo.model.RaidProgress;
 import com.clanhq.verifier.service.ApiDestinationService;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.io.IOException;
+import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Deque;
+import java.util.HashSet;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import okhttp3.Call;
 import okhttp3.Callback;
@@ -36,6 +40,9 @@ public final class BingoApiClient
     private final ApiDestinationService destinationService;
     private final Deque<Request> playtimeQueue = new ArrayDeque<>();
     private Call playtimeCall;
+    private final Set<Call> privateCalls = new HashSet<>();
+    private Instant privateUntil;
+    private Runnable accessDenied;
 
     public BingoApiClient(OkHttpClient httpClient,
         ClanHQVerifierConfig config,
@@ -58,6 +65,8 @@ public final class BingoApiClient
             return future;
         }
         Request request = request(baseUrl + "/api/v1/bingo/manifest")
+            .header("X-ClanHQ-Individual-Bingo", "1")
+            .header("Cache-Control", "no-cache, no-store")
             .get()
             .build();
         httpClient.newCall(request).enqueue(new Callback()
@@ -112,9 +121,9 @@ public final class BingoApiClient
         }
         HttpUrl url = HttpUrl.get(baseUrl + "/api/v1/bingo/activity").newBuilder()
             .addQueryParameter("event_id", publicEventId).build();
-        Request request = request(url.toString()).get().build();
+        Request request = request(url.toString()).header("Cache-Control", "no-cache, no-store").get().build();
         CompletableFuture<BingoActivity> future = new CompletableFuture<>();
-        httpClient.newCall(request).enqueue(new Callback()
+        enqueueBoardCall(httpClient.newCall(request), new Callback()
         {
             @Override
             public void onFailure(Call call, IOException error)
@@ -163,7 +172,7 @@ public final class BingoApiClient
         Request request = request(baseUrl + "/api/v1/bingo/drops")
             .post(dropBody(drop, screenshot))
             .build();
-        httpClient.newCall(request).enqueue(new Callback()
+        enqueueBoardCall(httpClient.newCall(request), new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -210,7 +219,7 @@ public final class BingoApiClient
             .post(RequestBody.create(JSON,
                 BingoCharacterPayloadFactory.create(submission).toString()))
             .build();
-        httpClient.newCall(request).enqueue(new Callback()
+        enqueueBoardCall(httpClient.newCall(request), new Callback()
         {
             @Override
             public void onFailure(Call call, IOException exception)
@@ -345,6 +354,111 @@ public final class BingoApiClient
         return config.bingoEnabled() && config.bingoPlaytimeEnabled();
     }
 
+    public boolean isSoloEnabled()
+    {
+        return config.bingoEnabled() && config.bingoSoloEnabled();
+    }
+
+    public synchronized void allowPrivateBoard(Instant until, Runnable denied)
+    {
+        privateUntil = until;
+        accessDenied = denied;
+    }
+
+    public synchronized boolean hasPrivateAccess(Instant now)
+    {
+        return privateUntil != null && now.isBefore(privateUntil);
+    }
+
+    public synchronized void clearPrivateBoard()
+    {
+        privateUntil = null;
+        accessDenied = null;
+        privateCalls.forEach(Call::cancel);
+        privateCalls.clear();
+    }
+
+    // Track only this private board's calls. Raid progress and standard Bingo
+    // are independent and must survive a change to the active board.
+    private synchronized void enqueueBoardCall(Call request, Callback callback)
+    {
+        if (privateUntil == null)
+        {
+            request.enqueue(callback);
+            return;
+        }
+        if (!hasPrivateAccess(Instant.now())) { request.cancel(); }
+        privateCalls.add(request);
+        request.enqueue(new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException error)
+            {
+                synchronized (BingoApiClient.this) { privateCalls.remove(call); }
+                callback.onFailure(call, error);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response) throws IOException
+            {
+                synchronized (BingoApiClient.this)
+                {
+                    int code = response.code();
+                    if (privateCalls.remove(call) && !call.isCanceled()
+                        && (code == 401 || code == 403 || code == 404))
+                    {
+                        privateUntil = Instant.MIN;
+                        accessDenied.run();
+                    }
+                }
+                callback.onResponse(call, response);
+            }
+        });
+    }
+
+    public synchronized void cancelSolo()
+    {
+        // The activity feed and the separate playtime opt-in stay active.
+        for (Call call : privateCalls)
+        {
+            if (call != playtimeCall && "POST".equals(call.request().method())) { call.cancel(); }
+        }
+    }
+
+    /** Absolute XP batches must reach ClanHQ in sample order. */
+    public synchronized CompletableFuture<Boolean> reportSoloProgress(JsonObject body)
+    {
+        String baseUrl = configuredBaseUrl();
+        if (baseUrl == null || !isSoloEnabled() || !hasPrivateAccess(Instant.now()))
+        {
+            return CompletableFuture.completedFuture(false);
+        }
+        Request request = request(baseUrl + "/api/v1/bingo/solo/progress")
+            .post(RequestBody.create(JSON, body.toString())).build();
+        CompletableFuture<Boolean> future = new CompletableFuture<>();
+        enqueueBoardCall(httpClient.newCall(request), new Callback()
+        {
+            @Override
+            public void onFailure(Call call, IOException exception)
+            {
+                future.completeExceptionally(exception);
+            }
+
+            @Override
+            public void onResponse(Call call, Response response)
+            {
+                int code = response.code();
+                response.close();
+                if (code >= 500 || code == 429)
+                {
+                    future.completeExceptionally(new IOException("Solo progress temporarily unavailable"));
+                }
+                else { future.complete(code >= 200 && code < 300); }
+            }
+        });
+        return future;
+    }
+
     // Preserve chronological order across logout, world hops and transient errors.
     // Freeze the destination and credentials when each batch is created.
     public synchronized void reportPlaytime(String eventId, String rsn, long start,
@@ -389,7 +503,7 @@ public final class BingoApiClient
         }
         Request batch = playtimeQueue.getFirst();
         playtimeCall = httpClient.newCall(batch);
-        playtimeCall.enqueue(new Callback()
+        enqueueBoardCall(playtimeCall, new Callback()
         {
             @Override
             public void onFailure(Call call, IOException error)
@@ -469,6 +583,24 @@ public final class BingoApiClient
         value.addProperty("source_type", drop.getSourceType());
         value.addProperty("source_name", drop.getSourceName());
         value.addProperty("occurred_at", drop.getOccurredAt().toString());
+        if (drop.getEquippedItemIds() != null)
+        {
+            JsonArray worn = new JsonArray();
+            drop.getEquippedItemIds().forEach(id -> worn.add(id));
+            value.add("equipped_item_ids", worn);
+        }
+        if (drop.getEncounterItemIds() != null)
+        {
+            JsonArray encounter = new JsonArray();
+            drop.getEncounterItemIds().forEach(encounter::add);
+            value.add("encounter_item_ids", encounter);
+            value.addProperty("clean_start_ticks", drop.getCleanStartTicks());
+            value.addProperty("inventory_checked", true);
+            if (drop.getActivityContext() != null)
+            {
+                value.addProperty("activity_context", drop.getActivityContext());
+            }
+        }
         return value;
     }
 

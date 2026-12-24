@@ -57,6 +57,32 @@ as drops. If the server publishes an event with automatic tracking turned off,
 the Bingo panel and overlay still show its name. Players can open its website
 and take manual screenshots.
 
+### Individual bingo
+
+ClanHQ can restrict a test event to selected linked characters. The plugin
+checks access when you log in or switch characters and refreshes it during
+play. Losing access clears the event and restores the normal bank.
+There is no fee for access.
+
+To submit progress for an eligible event, enable **Share solo bingo progress**
+in Bingo settings. This is off by default. See [Privacy](PRIVACY.md) for the
+equipment, loot, activity and XP data shared with ClanHQ.
+
+In a progression event, use **Drip Bank** in the bank title bar to filter
+the view to allowed items and show event quantities. This view can limit
+withdrawal options. Switch to **Normal Bank** to see your usual bank.
+The filter does not move stored items or initiate withdrawals.
+
+### Taking a break
+
+Select **Pause tracking** at the top of the **Bingo** tab to take a break.
+This stops Bingo credit, automatic screenshots, playtime tracking and gear
+warnings, hides the Bingo overlay and restores the normal bank. Other ClanHQ
+features stay on. The pause applies to all characters on this RuneLite profile
+and survives a restart. Select **Resume tracking** before starting a fresh
+encounter and wait for the gear check to clear. Progress during the break
+doesn't count toward Bingo.
+
 For manual screenshots, open the plugin's **Bingo** settings and turn on
 **Enabled** and **Display Overlay**. During a bingo or a local password
 challenge, the overlay shows your logged-in RuneScape name and the current UTC

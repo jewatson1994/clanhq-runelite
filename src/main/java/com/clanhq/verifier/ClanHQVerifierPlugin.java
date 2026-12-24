@@ -2,6 +2,10 @@ package com.clanhq.verifier;
 
 import com.clanhq.verifier.bingo.BingoFeature;
 import com.clanhq.verifier.bingo.BingoPasswordOverlay;
+import com.clanhq.verifier.bingo.DripBankOverlay;
+import com.clanhq.verifier.bingo.SoloEncounter;
+import com.clanhq.verifier.bingo.SoloGearOverlay;
+import com.clanhq.verifier.bingo.model.BingoManifest;
 import com.clanhq.verifier.bingo.service.BingoScreenshotService;
 import com.clanhq.verifier.bingo.transport.BingoApiClient;
 import com.clanhq.verifier.character.CharacterSyncApiClient;
@@ -32,15 +36,27 @@ import net.runelite.api.Client;
 import net.runelite.api.ChatMessageType;
 import net.runelite.api.Constants;
 import net.runelite.api.GameState;
+import net.runelite.api.NPC;
+import net.runelite.api.Player;
 import net.runelite.api.Skill;
 import net.runelite.api.coords.WorldPoint;
+import net.runelite.api.events.ActorDeath;
 import net.runelite.api.events.ChatMessage;
 import net.runelite.api.events.GameStateChanged;
 import net.runelite.api.events.GameTick;
+import net.runelite.api.events.InteractingChanged;
+import net.runelite.api.events.ItemContainerChanged;
+import net.runelite.api.events.MenuOptionClicked;
+import net.runelite.api.events.PostMenuSort;
+import net.runelite.api.events.NpcDespawned;
+import net.runelite.api.ScriptID;
+import net.runelite.api.events.ScriptCallbackEvent;
+import net.runelite.api.events.ScriptPreFired;
 import net.runelite.api.events.StatChanged;
 import net.runelite.api.events.VarbitChanged;
 import net.runelite.api.events.WidgetLoaded;
 import net.runelite.api.gameval.InterfaceID;
+import net.runelite.api.gameval.InventoryID;
 import net.runelite.api.gameval.VarbitID;
 import net.runelite.client.callback.ClientThread;
 import net.runelite.client.config.ConfigManager;
@@ -49,14 +65,17 @@ import net.runelite.client.events.ConfigChanged;
 import net.runelite.client.game.ItemManager;
 import net.runelite.client.game.SkillIconManager;
 import net.runelite.client.game.SpriteManager;
+import net.runelite.client.input.MouseManager;
 import net.runelite.client.plugins.Plugin;
 import net.runelite.client.plugins.PluginDescriptor;
+import net.runelite.client.plugins.bank.BankSearch;
 import net.runelite.client.plugins.loottracker.LootReceived;
 import net.runelite.client.ui.ClientToolbar;
 import net.runelite.client.ui.DrawManager;
 import net.runelite.client.ui.NavigationButton;
 import net.runelite.client.ui.overlay.OverlayManager;
 import net.runelite.client.ui.overlay.infobox.InfoBoxManager;
+import net.runelite.client.ui.overlay.tooltip.TooltipManager;
 import net.runelite.client.util.ImageUtil;
 import net.runelite.client.util.Text;
 import okhttp3.OkHttpClient;
@@ -75,12 +94,15 @@ import okhttp3.OkHttpClient;
 public final class ClanHQVerifierPlugin extends Plugin
 {
     @Inject private ClientThread clientThread;
+    @Inject private BankSearch bankSearch;
     @Inject private Client client;
     @Inject private OkHttpClient httpClient;
     @Inject private DrawManager drawManager;
     @Inject private ScheduledExecutorService executor;
     @Inject private ClientToolbar clientToolbar;
     @Inject private OverlayManager overlayManager;
+    @Inject private MouseManager mouseManager;
+    @Inject private TooltipManager tooltipManager;
     @Inject private LocalPlayerSnapshotService snapshotService;
     @Inject private ApiDestinationService apiDestinationService;
     @Inject private SkillIconManager skillIconManager;
@@ -93,10 +115,18 @@ public final class ClanHQVerifierPlugin extends Plugin
     private ClanHQPanel shellPanel;
     private volatile BingoFeature bingoFeature;
     private BingoPasswordOverlay bingoPasswordOverlay;
+    private SoloGearOverlay soloGearOverlay;
+    private volatile DripBankOverlay dripBankOverlay;
     private EventFeature eventFeature;
     private EventOverlay eventOverlay;
     private DailyTasksFeature dailyTasksFeature;
     private ActivityTelemetryDetector activityTelemetryDetector;
+    // Client-thread state survives a panel rebuild and does not require Daily Tasks.
+    private final SoloEncounter soloEncounter = new SoloEncounter();
+    private ActivityTelemetryDetector soloTelemetry;
+    private BingoFeature soloOwner;
+    private BingoManifest soloBoard;
+    private String soloRsn;
     private OverviewFeature overviewFeature;
     private volatile String loggedInRsn;
     private List<ClanHQFeature> features = Collections.emptyList();
@@ -125,18 +155,29 @@ public final class ClanHQVerifierPlugin extends Plugin
     @Subscribe
     public void onConfigChanged(ConfigChanged event)
     {
-        // Visual preferences are read on render and need no server refresh.
+        // These controls take effect locally and need no server refresh.
         if (!ClanHQVerifierConfig.GROUP.equals(event.getGroup())
             || "bingoOverlayOpacity".equals(event.getKey())
+            || ClanHQVerifierConfig.BINGO_PAUSED.equals(event.getKey())
             || ClanHQVerifierConfig.BINGO_COMPACT.equals(event.getKey()))
         {
             return;
         }
         BingoFeature bingo = bingoFeature;
-        if (bingo != null && ("installationToken".equals(event.getKey())
-            || "apiBaseUrl".equals(event.getKey())))
+        boolean pairingChanged = "installationToken".equals(event.getKey())
+            || "apiBaseUrl".equals(event.getKey());
+        if (bingo != null && pairingChanged)
         {
             bingo.resetConnection();
+        }
+        if (bingo != null && (!config.bingoSoloEnabled() || !config.bingoEnabled()))
+        {
+            bingo.stopSolo();
+        }
+        DripBankOverlay bank = dripBankOverlay;
+        if (bank != null && (pairingChanged || !config.bingoSoloEnabled() || !config.bingoEnabled()))
+        {
+            bank.resetView();
         }
         if (bingo != null && (!config.bingoPlaytimeEnabled() || !config.bingoEnabled()))
         {
@@ -208,12 +249,37 @@ public final class ClanHQVerifierPlugin extends Plugin
                 submissionConsent,
                 itemManager,
                 config::bingoSubmitMode,
-                () -> { if (overviewFeature != null) overviewFeature.refreshSummary(); });
+                () -> { if (overviewFeature != null) overviewFeature.refreshSummary(); },
+                soloEncounter,
+                Boolean.parseBoolean(configManager.getConfiguration(
+                    ClanHQVerifierConfig.GROUP, ClanHQVerifierConfig.BINGO_PAUSED)),
+                this::saveBingoPause);
+            bingoFeature.setAccount(loggedInRsn);
+            bingoFeature.setSoloStoppedListener(this::resetSoloView);
             enabled.add(bingoFeature);
+            dripBankOverlay = new DripBankOverlay(client, tooltipManager, clientThread::invokeLater,
+                bankSearch::layoutBank, () ->
+            {
+                BingoFeature bingo = bingoFeature;
+                return bingo != null && config.bingoEnabled() && config.bingoSoloEnabled()
+                    ? bingo.dripBank(currentRsn()) : null;
+            }, itemManager::canonicalize, itemManager::getItemStats, rules ->
+            {
+                BingoFeature bingo = bingoFeature;
+                return bingo == null ? Collections.emptyMap() : bingo.bankDebits(rules);
+            });
+            overlayManager.add(dripBankOverlay);
+            mouseManager.registerMouseListener(dripBankOverlay.getMouseListener());
+            soloGearOverlay = new SoloGearOverlay(() ->
+            {
+                BingoFeature bingo = bingoFeature;
+                return bingo == null ? null : bingo.gearWarning(loggedInRsn);
+            });
+            overlayManager.add(soloGearOverlay);
             if (config.bingoPasswordOverlay())
             {
                 bingoPasswordOverlay = new BingoPasswordOverlay(
-                    () -> bingoFeature == null ? null : bingoFeature.getManifest(),
+                    () -> bingoFeature == null ? null : bingoFeature.getOverlayManifest(),
                     () -> loggedInRsn,
                     config,
                     compact -> configManager.setConfiguration(
@@ -259,6 +325,18 @@ public final class ClanHQVerifierPlugin extends Plugin
 
     private void disposeFeatures()
     {
+        if (soloGearOverlay != null)
+        {
+            overlayManager.remove(soloGearOverlay);
+            soloGearOverlay = null;
+        }
+        if (dripBankOverlay != null)
+        {
+            mouseManager.unregisterMouseListener(dripBankOverlay.getMouseListener());
+            overlayManager.remove(dripBankOverlay);
+            dripBankOverlay.resetView();
+            dripBankOverlay = null;
+        }
         if (dailyTasksFeature != null)
         {
             overlayManager.remove(dailyTasksFeature.getOverlay());
@@ -287,6 +365,29 @@ public final class ClanHQVerifierPlugin extends Plugin
         }
     }
 
+    // Let RuneLite and Bank Tags apply their own filters first.
+    @Subscribe(priority = -1)
+    public void onScriptPreFired(ScriptPreFired event)
+    {
+        if (event.getScriptId() != ScriptID.BANKMAIN_BUILD) { return; }
+        DripBankOverlay bank = dripBankOverlay;
+        if (bank != null) { bank.beforeBankBuild(); }
+    }
+
+    @Subscribe(priority = -1)
+    public void onScriptCallbackEvent(ScriptCallbackEvent event)
+    {
+        DripBankOverlay bank = dripBankOverlay;
+        if (bank != null) { bank.onBankScript(event.getEventName()); }
+    }
+
+    @Subscribe(priority = -100)
+    public void onPostMenuSort(PostMenuSort event)
+    {
+        DripBankOverlay bank = dripBankOverlay;
+        if (bank != null) { bank.onPostMenuSort(); }
+    }
+
     @Subscribe
     public void onLootReceived(LootReceived event)
     {
@@ -297,9 +398,11 @@ public final class ClanHQVerifierPlugin extends Plugin
             event.getName(),
             event.getItems(),
             java.time.Instant.now());
-        if (bingoFeature != null)
+        BingoFeature bingo = bingoFeature;
+        if (bingo != null)
         {
-            bingoFeature.onDrop(observedDrop);
+            bingo.onBankLoot(currentRsn(), event);
+            bingo.onDrop(observedDrop);
         }
         if (eventFeature != null) { eventFeature.onLoot(event.getName()); }
         if (dailyTasksFeature != null)
@@ -322,13 +425,21 @@ public final class ClanHQVerifierPlugin extends Plugin
             dailyTasksFeature.observeSkillExperience(
                 currentRsn(), event.getSkill().getName(), event.getXp());
         }
-        if (activityTelemetryDetector != null
+        if ((activityTelemetryDetector != null || soloTelemetry != null)
             && event.getSkill() == Skill.AGILITY
             && client.getLocalPlayer() != null)
         {
             WorldPoint location = client.getLocalPlayer().getWorldLocation();
-            activityTelemetryDetector.onAgilityExperience(
-                event.getXp(), location.getRegionID(), location.getX(),
+            agility(activityTelemetryDetector, event.getXp(), location);
+            agility(soloTelemetry, event.getXp(), location);
+        }
+    }
+
+    private static void agility(ActivityTelemetryDetector detector, int xp, WorldPoint location)
+    {
+        if (detector != null)
+        {
+            detector.onAgilityExperience(xp, location.getRegionID(), location.getX(),
                 location.getY(), location.getPlane());
         }
     }
@@ -336,30 +447,56 @@ public final class ClanHQVerifierPlugin extends Plugin
     @Subscribe
     public void onChatMessage(ChatMessage event)
     {
-        if (activityTelemetryDetector == null
-            || (event.getType() != ChatMessageType.GAMEMESSAGE
-                && event.getType() != ChatMessageType.SPAM
-                && event.getType() != ChatMessageType.MESBOX
-                && event.getType() != ChatMessageType.CONSOLE))
+        boolean game = event.getType() == ChatMessageType.GAMEMESSAGE
+            || event.getType() == ChatMessageType.SPAM;
+        if (game || event.getType() == ChatMessageType.MESBOX)
+        {
+            BingoFeature bingo = bingoFeature;
+            if (game && bingo != null)
+            {
+                bingo.soloChat(currentRsn(), event.getMessage());
+                bingo.onBankChat(currentRsn(), event);
+            }
+            if (soloTelemetry != null) { soloTelemetry.onChatMessage(Text.removeTags(event.getMessage())); }
+        }
+        else if (event.getType() != ChatMessageType.CONSOLE)
         {
             return;
         }
-        activityTelemetryDetector.onChatMessage(
-            Text.removeTags(event.getMessage()));
+        if (activityTelemetryDetector != null)
+        {
+            activityTelemetryDetector.onChatMessage(Text.removeTags(event.getMessage()));
+        }
+    }
+
+    @Subscribe
+    public void onMenuOptionClicked(MenuOptionClicked event)
+    {
+        DripBankOverlay bank = dripBankOverlay;
+        if (bank != null) { bank.onMenuOptionClicked(event); }
+        if (event.isConsumed()) { return; }
+        BingoFeature bingo = bingoFeature;
+        if (bingo != null) { bingo.onMenuOptionClicked(event); }
     }
 
     @Subscribe
     public void onWidgetLoaded(WidgetLoaded event)
     {
-        if (activityTelemetryDetector != null
-            && event.getGroupId() == InterfaceID.BARBASSAULT_WAVECOMPLETE)
+        if (event.getGroupId() == InterfaceID.BARBASSAULT_WAVECOMPLETE)
         {
-            activityTelemetryDetector.onBarbarianAssaultWaveCompleted();
+            if (activityTelemetryDetector != null) { activityTelemetryDetector.onBarbarianAssaultWaveCompleted(); }
+            if (soloTelemetry != null) { soloTelemetry.onBarbarianAssaultWaveCompleted(); }
         }
     }
 
     @Subscribe
     public void onVarbitChanged(VarbitChanged event)
+    {
+        activityCounter(activityTelemetryDetector, event);
+        activityCounter(soloTelemetry, event);
+    }
+
+    private static void activityCounter(ActivityTelemetryDetector activityTelemetryDetector, VarbitChanged event)
     {
         if (activityTelemetryDetector == null)
         {
@@ -418,8 +555,22 @@ public final class ClanHQVerifierPlugin extends Plugin
     {
         if (event.getGameState() != GameState.LOGGED_IN)
         {
+            DripBankOverlay bank = dripBankOverlay;
+            if (bank != null) { bank.resetView(); }
             BingoFeature bingo = bingoFeature;
-            if (bingo != null) { bingo.stopPlaytime(); }
+            if (bingo != null)
+            {
+                bingo.stopPlaytime();
+                if (event.getGameState() != GameState.LOADING) { bingo.setAccount(null); }
+            }
+            if (event.getGameState() != GameState.LOADING)
+            {
+                soloEncounter.disconnected();
+                soloTelemetry = null;
+                soloOwner = null;
+                soloBoard = null;
+                soloRsn = null;
+            }
             loggedInRsn = null;
             if (dailyTasksFeature != null) { dailyTasksFeature.setAccount(null); }
             return;
@@ -428,7 +579,71 @@ public final class ClanHQVerifierPlugin extends Plugin
         resetActivityTelemetry();
         if (overviewFeature != null) { overviewFeature.refresh(); }
         if (eventFeature != null) { eventFeature.refresh(); }
-        if (bingoFeature != null) { bingoFeature.refreshManifest(); }
+        if (bingoFeature != null)
+        {
+            bingoFeature.setAccount(loggedInRsn);
+            bingoFeature.refreshManifest();
+        }
+    }
+
+    @Subscribe
+    public void onInteractingChanged(InteractingChanged event)
+    {
+        Player player = client.getLocalPlayer();
+        BingoFeature bingo = bingoFeature;
+        if (player == null || bingo == null) { return; }
+        if (event.getSource() == player && event.getTarget() instanceof NPC)
+        {
+            bingo.soloCombat(player.getName(), (NPC) event.getTarget());
+        }
+        else if (event.getTarget() == player && event.getSource() instanceof NPC)
+        {
+            bingo.soloCombat(player.getName(), (NPC) event.getSource());
+        }
+    }
+
+    @Subscribe
+    public void onActorDeath(ActorDeath event)
+    {
+        if (event.getActor() instanceof NPC) { soloEncounter.departed((NPC) event.getActor()); }
+    }
+
+    @Subscribe
+    public void onNpcDespawned(NpcDespawned event)
+    {
+        soloEncounter.departed(event.getNpc());
+    }
+
+    @Subscribe
+    public void onItemContainerChanged(ItemContainerChanged event)
+    {
+        BingoFeature bingo = bingoFeature;
+        if (bingo != null && (event.getContainerId() == InventoryID.WORN
+            || event.getContainerId() == InventoryID.INV))
+        {
+            DripBankOverlay bank = dripBankOverlay;
+            if (bank != null) { bank.onInventoryChanged(); }
+            bingo.checkEquipment(currentRsn());
+        }
+    }
+
+    private void resetSoloView()
+    {
+        DripBankOverlay bank = dripBankOverlay;
+        if (bank != null) { bank.resetView(); }
+        // A revoke and rejoin between ticks must start with fresh activity counters.
+        clientThread.invokeLater(() ->
+        {
+            soloOwner = null;
+            soloBoard = null;
+            soloRsn = null;
+            soloTelemetry = null;
+        });
+    }
+
+    private void saveBingoPause(boolean paused)
+    {
+        configManager.setConfiguration(ClanHQVerifierConfig.GROUP, ClanHQVerifierConfig.BINGO_PAUSED, paused);
     }
 
     /**
@@ -444,6 +659,41 @@ public final class ClanHQVerifierPlugin extends Plugin
         }
         String current = currentRsn();
         BingoFeature bingo = bingoFeature;
+        if (bingo != null && !Objects.equals(current, loggedInRsn))
+        {
+            bingo.setAccount(current);
+            if (current != null && bingo.getManifest() == null) { bingo.refreshManifest(); }
+        }
+        BingoManifest board = bingo == null ? null : bingo.soloEvent(current);
+        if (board != null)
+        {
+            if (soloOwner != bingo || !board.sameTrackingSession(soloBoard) || !Objects.equals(soloRsn, current))
+            {
+                soloOwner = bingo;
+                soloBoard = board;
+                soloRsn = current;
+                soloTelemetry = new ActivityTelemetryDetector(
+                    (rsn, key, quantity, metadata) ->
+                    {
+                        if (board.sameTrackingSession(bingo.getManifest())) { bingo.soloActivity(rsn, key, quantity); }
+                    },
+                    this::currentRsn);
+                seedActivityTelemetry(soloTelemetry);
+            }
+            Player player = client.getLocalPlayer();
+            if (board.getGearRules() != null && player != null && player.getInteracting() instanceof NPC)
+            {
+                bingo.soloCombat(current, (NPC) player.getInteracting());
+            }
+        }
+        else
+        {
+            soloOwner = null;
+            soloBoard = null;
+            soloRsn = null;
+            soloTelemetry = null;
+        }
+        if (bingo != null) { bingo.sampleSolo(current); }
         if (bingo != null && config.bingoPlaytimeEnabled() && config.bingoEnabled())
         {
             int idleTicks = Math.min(client.getMouseIdleTicks(), client.getKeyboardIdleTicks());
@@ -481,7 +731,11 @@ public final class ClanHQVerifierPlugin extends Plugin
 
     private void resetActivityTelemetry()
     {
-        ActivityTelemetryDetector detector = activityTelemetryDetector;
+        seedActivityTelemetry(activityTelemetryDetector);
+    }
+
+    private void seedActivityTelemetry(ActivityTelemetryDetector detector)
+    {
         if (detector == null || client.getGameState() != GameState.LOGGED_IN)
         {
             return;

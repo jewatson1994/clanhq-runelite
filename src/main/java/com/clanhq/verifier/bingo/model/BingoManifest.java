@@ -10,6 +10,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 public final class BingoManifest
@@ -17,6 +18,9 @@ public final class BingoManifest
     private final String eventId;
     private final String activityEventId;
     private final BingoPlaytime playtime;
+    private final BingoGearRules gearRules;
+    private final boolean solo;
+    private final String soloRsn;
     private final String name;
     private final Instant startsAt;
     private final Instant endsAt;
@@ -79,7 +83,8 @@ public final class BingoManifest
         String eventPassword, String challengePassword)
     {
         this(eventId, name, startsAt, endsAt, items, characterCheck, serverName,
-            siteUrl, Boolean.valueOf(joined), teamName, eventPassword, challengePassword, null, null);
+            siteUrl, Boolean.valueOf(joined), teamName, eventPassword, challengePassword,
+            null, null, null, null, false);
     }
 
     private BingoManifest(String eventId, String name, Instant startsAt,
@@ -87,11 +92,14 @@ public final class BingoManifest
         BingoCharacterCheckStatus characterCheck, String serverName, String siteUrl,
         Boolean joined, String teamName,
         String eventPassword, String challengePassword, String activityEventId,
-        BingoPlaytime playtime)
+        BingoPlaytime playtime, BingoGearRules gearRules, String soloRsn, boolean solo)
     {
         this.eventId = eventId;
         this.activityEventId = activityEventId;
         this.playtime = playtime;
+        this.gearRules = gearRules;
+        this.solo = solo;
+        this.soloRsn = soloRsn;
         this.name = name;
         this.startsAt = startsAt;
         this.endsAt = endsAt;
@@ -178,6 +186,7 @@ public final class BingoManifest
             teamName = optionalNullableText(participation, "team");
         }
         String activityEventId = optionalNullableText(root, "activity_event_id");
+        BingoGearRules gear = BingoGearRules.fromJson(root.get("solo_gear"));
         return new BingoManifest(
             text(root, "event_id"),
             text(root, "name"),
@@ -193,7 +202,39 @@ public final class BingoManifest
             optionalNullableText(root, "event_password"),
             optionalNullableText(root, "challenge_password"),
             activityEventId,
-            BingoPlaytime.fromJson(root.get("playtime"), activityEventId));
+            BingoPlaytime.fromJson(root.get("playtime"), activityEventId),
+            gear, soloCharacter(root, trackingEnabled, gear),
+            gear != null || (root.has("bingo_mode") && !"standard".equals(root.get("bingo_mode").getAsString())));
+    }
+
+    private static String soloCharacter(JsonObject root, boolean tracking, BingoGearRules gear)
+    {
+        JsonElement mode = root.get("bingo_mode");
+        JsonElement name = root.get("solo_rsn");
+        if (mode == null && name == null)
+        {
+            // Legacy boards may have gear rules without Drip Bank.
+            return gear == null ? null : gear.registeredName();
+        }
+        if (mode != null && mode.isJsonPrimitive() && mode.getAsJsonPrimitive().isString())
+        {
+            switch (mode.getAsString())
+            {
+                case "standard":
+                    if (gear == null && name == null) { return null; }
+                    break;
+                case "solo":
+                    if (gear == null && !tracking && name == null) { return null; }
+                    if (gear == null) { return BingoGearRules.registeredName(name); }
+                    break;
+                case "progression":
+                    if (name == null && !tracking && gear == null) { return null; }
+                    if (name == null && gear != null && gear.bank() != null) { return gear.registeredName(); }
+                    break;
+                default: break;
+            }
+        }
+        throw new IllegalArgumentException("Invalid Bingo mode or conflicting solo settings");
     }
 
     private static String text(JsonObject value, String key)
@@ -257,6 +298,28 @@ public final class BingoManifest
     public BingoPlaytime getPlaytime()
     {
         return playtime;
+    }
+
+    public BingoGearRules getGearRules()
+    {
+        return gearRules;
+    }
+
+    public boolean isSolo() { return solo; }
+
+    public boolean matchesSoloRsn(String rsn)
+    {
+        return soloRsn != null && rsn != null && soloRsn.equals(BingoGearRules.normalize(rsn));
+    }
+
+    /** Routine refreshes and gear unlocks keep the current progress session. */
+    public boolean sameTrackingSession(BingoManifest other)
+    {
+        return other != null && isTrackingEnabled() && other.isTrackingEnabled()
+            && eventId.equals(other.eventId) && isJoined() == other.isJoined()
+            && Objects.equals(soloRsn, other.soloRsn)
+            && (gearRules == null) == (other.gearRules == null)
+            && (gearRules == null || (gearRules.bank() == null) == (other.gearRules.bank() == null));
     }
 
     public String getName()

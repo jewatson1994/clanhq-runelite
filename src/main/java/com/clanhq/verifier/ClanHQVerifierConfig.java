@@ -13,6 +13,7 @@ public interface ClanHQVerifierConfig extends Config
 {
     String GROUP = "clanhqVerifier";
     String BINGO_COMPACT = "bingoOverlayCompact";
+    String BINGO_PAUSED = "bingoTrackingPaused";
 
     enum DailyTasksDisplayMode
     {
@@ -300,4 +301,16 @@ public interface ClanHQVerifierConfig extends Config
         return false;
     }
 
+    @ConfigItem(
+        keyName = "bingoSoloEnabled",
+        name = "Share solo bingo progress",
+        description = "Share RSN, XP, kills and activities for joined solo and progression events. "
+            + "Progression also shares worn gear IDs, tracked item and GP changes, purchases, points and unlock choices. "
+            + "The bank view and backpack gear check stay local.",
+        section = BINGO_SECTION,
+        position = 10)
+    default boolean bingoSoloEnabled()
+    {
+        return false;
+    }
 }
