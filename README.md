@@ -138,39 +138,6 @@ changes a rank, wallet, WOM group, or Discord role directly. Every request uses
 a member-controlled, revocable installation credential and a clan-configured
 HTTPS destination.
 
-## Development
-
-Requirements:
-
-- JDK 17 or newer
-
-From this directory:
-
-```powershell
-.\gradlew.bat run
-```
-
-RuneLite starts in developer mode with ClanHQ loaded. Log into a test account,
-open the ClanHQ sidebar panel, and test only against the development API.
-
-### Jagex Account login
-
-Jagex Accounts cannot sign directly into the standalone development client.
-RuneLite provides a development-only credential handoff:
-
-1. Close the development client.
-2. Open **RuneLite (configure)** from the Windows Start menu.
-3. Add `--insecure-write-credentials` to **Client arguments** and save.
-4. Launch RuneLite once through the official Jagex Launcher and select the
-   test character.
-5. Close that RuneLite window, then run `.\gradlew.bat run` again.
-
-The launcher writes `%USERPROFILE%\.runelite\credentials.properties`, which
-the development client uses for login. Treat that file like a password. Never
-share it or commit it. When development is finished, remove the client
-argument and delete `credentials.properties`. If it may have been exposed,
-use **End sessions** in the RuneScape account settings.
-
 ## Privacy boundary
 
 - Only the local logged-in player is inspected.
